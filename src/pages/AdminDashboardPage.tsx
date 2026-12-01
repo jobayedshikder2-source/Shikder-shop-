@@ -18,12 +18,14 @@ import {
   Globe,
   Image as ImageIcon,
   Layers,
+  Mail,
   MessageSquare,
   Package,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
@@ -38,9 +40,17 @@ import {
 import {useStore} from '../context/StoreContext';
 import {ImageWithFallback} from '../components/ImageWithFallback';
 import {formatBDT, formatDhakaDateTime} from '../lib/bd-locations';
+import {
+  EMAIL_NOTIFICATION_CONFIG,
+  mapOrderStatusToEmailEvent,
+  resolveEmailConfig,
+  sendOrderEmailNotifications,
+  sendTestOrderEmail,
+} from '../lib/emailNotifications';
 import {BOOTSTRAPPED_ADMIN_EMAIL} from '../lib/firebase';
 import {DEFAULT_WEBSITE_SETTINGS} from '../data/seedCatalog';
 import {
+  appendOrderEmailLogs,
   deleteAdminBanner,
   deleteAdminBrand,
   deleteAdminCategory,
@@ -230,9 +240,17 @@ export const AdminDashboardPage: React.FC = () => {
   });
 
   // Order edits cache
-  const [orderDrafts, setOrderDrafts] = useState<
-    Record<string, {orderStatus: OrderStatus; paymentStatus: PaymentStatus; trackingCode: string}>
-  >({});
+  type OrderDraft = {
+    orderStatus: OrderStatus;
+    paymentStatus: PaymentStatus;
+    trackingCode: string;
+    courierName: string;
+    trackingUrl: string;
+    riderPhone: string;
+    statusReason: string;
+  };
+  const [orderDrafts, setOrderDrafts] = useState<Record<string, OrderDraft>>({});
+  const [testingEmail, setTestingEmail] = useState(false);
 
   // Return refund inputs
   const [refundDrafts, setRefundDrafts] = useState<Record<string, number>>({});
@@ -245,7 +263,22 @@ export const AdminDashboardPage: React.FC = () => {
   // Settings drafts
   const [shipDraft, setShipDraft] = useState<ShippingSettings>(shippingSettings);
   const [payDraft, setPayDraft] = useState<PaymentSettings>(paymentSettings);
-  const [webDraft, setWebDraft] = useState<WebsiteSettings>({...DEFAULT_WEBSITE_SETTINGS, ...websiteSettings});
+  const [webDraft, setWebDraft] = useState<WebsiteSettings>({
+    ...DEFAULT_WEBSITE_SETTINGS,
+    ...websiteSettings,
+    emailNotifications: {
+      enabled: websiteSettings?.emailNotifications?.enabled ?? EMAIL_NOTIFICATION_CONFIG.enabled,
+      publicKey: websiteSettings?.emailNotifications?.publicKey ?? EMAIL_NOTIFICATION_CONFIG.publicKey,
+      serviceId: websiteSettings?.emailNotifications?.serviceId ?? EMAIL_NOTIFICATION_CONFIG.serviceId,
+      customerTemplateId:
+        websiteSettings?.emailNotifications?.customerTemplateId ?? EMAIL_NOTIFICATION_CONFIG.customerTemplateId,
+      adminTemplateId: websiteSettings?.emailNotifications?.adminTemplateId ?? EMAIL_NOTIFICATION_CONFIG.adminTemplateId,
+      adminEmail:
+        websiteSettings?.emailNotifications?.adminEmail ||
+        websiteSettings?.supportEmail ||
+        EMAIL_NOTIFICATION_CONFIG.adminEmail,
+    },
+  });
 
   useEffect(() => {
     setShipDraft(shippingSettings);
@@ -254,7 +287,23 @@ export const AdminDashboardPage: React.FC = () => {
     setPayDraft(paymentSettings);
   }, [paymentSettings]);
   useEffect(() => {
-    setWebDraft({...DEFAULT_WEBSITE_SETTINGS, ...websiteSettings});
+    setWebDraft({
+      ...DEFAULT_WEBSITE_SETTINGS,
+      ...websiteSettings,
+      emailNotifications: {
+        enabled: websiteSettings?.emailNotifications?.enabled ?? EMAIL_NOTIFICATION_CONFIG.enabled,
+        publicKey: websiteSettings?.emailNotifications?.publicKey ?? EMAIL_NOTIFICATION_CONFIG.publicKey,
+        serviceId: websiteSettings?.emailNotifications?.serviceId ?? EMAIL_NOTIFICATION_CONFIG.serviceId,
+        customerTemplateId:
+          websiteSettings?.emailNotifications?.customerTemplateId ?? EMAIL_NOTIFICATION_CONFIG.customerTemplateId,
+        adminTemplateId:
+          websiteSettings?.emailNotifications?.adminTemplateId ?? EMAIL_NOTIFICATION_CONFIG.adminTemplateId,
+        adminEmail:
+          websiteSettings?.emailNotifications?.adminEmail ||
+          websiteSettings?.supportEmail ||
+          EMAIL_NOTIFICATION_CONFIG.adminEmail,
+      },
+    });
   }, [websiteSettings]);
 
   const loadWorkspace = useCallback(async () => {
@@ -271,12 +320,16 @@ export const AdminDashboardPage: React.FC = () => {
       setLogs(data.logs);
       setAdminNotifications(data.notifications);
 
-      const drafts: Record<string, {orderStatus: OrderStatus; paymentStatus: PaymentStatus; trackingCode: string}> = {};
+      const drafts: Record<string, OrderDraft> = {};
       data.orders.forEach((o) => {
         drafts[o.id] = {
           orderStatus: o.orderStatus,
           paymentStatus: o.paymentStatus,
           trackingCode: o.trackingCode || '',
+          courierName: o.courierName || '',
+          trackingUrl: o.trackingUrl || '',
+          riderPhone: o.riderPhone || '',
+          statusReason: o.statusReason || '',
         };
       });
       setOrderDrafts(drafts);
@@ -1408,7 +1461,67 @@ export const AdminDashboardPage: React.FC = () => {
                     orderStatus: order.orderStatus,
                     paymentStatus: order.paymentStatus,
                     trackingCode: order.trackingCode || '',
+                    courierName: order.courierName || '',
+                    trackingUrl: order.trackingUrl || '',
+                    riderPhone: order.riderPhone || '',
+                    statusReason: order.statusReason || '',
                   };
+
+                  const commitOrderChange = async (
+                    overrideStatus?: OrderStatus,
+                    forceResendEmail = false
+                  ) => {
+                    const targetStatus = overrideStatus ?? draft.orderStatus;
+                    const nextDraft = {...draft, orderStatus: targetStatus};
+                    setOrderDrafts((prev) => ({...prev, [order.id]: nextDraft}));
+                    setBusyAction(true);
+                    try {
+                      const updatedOrder = await updateAdminOrder(user, order, nextDraft);
+                      const statusChanged = targetStatus !== order.orderStatus;
+                      const emailEvent =
+                        mapOrderStatusToEmailEvent(targetStatus) ||
+                        (forceResendEmail ? 'NEW_ORDER' : null);
+
+                      if (emailEvent && (statusChanged || forceResendEmail)) {
+                        const emailRes = await sendOrderEmailNotifications({
+                          event: emailEvent,
+                          order: updatedOrder,
+                          websiteSettings,
+                          shippingSettings,
+                          courierName: nextDraft.courierName,
+                          trackingCode: nextDraft.trackingCode,
+                          trackingUrl: nextDraft.trackingUrl,
+                          riderPhone: nextDraft.riderPhone,
+                          reason: nextDraft.statusReason,
+                        });
+                        await appendOrderEmailLogs(
+                          updatedOrder.id,
+                          updatedOrder.emailLogs,
+                          emailRes.logs
+                        );
+                        showToast(
+                          `${order.orderNumber} updated to ${targetStatus} · ${emailRes.summaryMessage}`
+                        );
+                      } else {
+                        showToast(`Updated ${order.orderNumber}`);
+                      }
+                      await loadWorkspace();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Order update failed');
+                    } finally {
+                      setBusyAction(false);
+                    }
+                  };
+
+                  const QUICK_WORKFLOW: OrderStatus[] = [
+                    'Pending',
+                    'Confirmed',
+                    'Shipped',
+                    'Out for Delivery',
+                    'Delivered',
+                    'Cancelled',
+                  ];
+
                   return (
                     <div
                       key={order.id}
@@ -1418,19 +1531,47 @@ export const AdminDashboardPage: React.FC = () => {
                         <div>
                           <p className="font-mono font-bold text-sm">{order.orderNumber}</p>
                           <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                            {order.customerInfo.fullName} · {order.customerInfo.phone} · {order.customerInfo.district} ·{' '}
-                            {formatDhakaDateTime(order.createdAt)}
+                            {order.customerInfo.fullName} · {order.customerInfo.phone} · {order.customerInfo.email} ·{' '}
+                            {order.customerInfo.district} · {formatDhakaDateTime(order.createdAt)}
                           </p>
                         </div>
                         <div className="text-right">
                           <p className="font-headline text-lg font-extrabold tabular-nums">{formatBDT(order.totalAmount)}</p>
                           <p className="text-xs uppercase font-semibold text-light-on-surface-variant">
-                            {order.paymentMethod} ({order.items.length} items)
+                            {order.paymentMethod} ({order.items.length} items) ·{' '}
+                            <span className="text-light-primary dark:text-dark-primary">{order.orderStatus}</span>
                           </p>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+                      {/* Quick 1-Click Status Progression + Auto-Email Trigger */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+                        <span className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1">
+                          Quick Status:
+                        </span>
+                        {QUICK_WORKFLOW.map((st) => {
+                          const isCurrent = order.orderStatus === st;
+                          return (
+                            <button
+                              key={st}
+                              type="button"
+                              disabled={busyAction || isCurrent}
+                              onClick={() => commitOrderChange(st)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors disabled:opacity-70 ${
+                                isCurrent
+                                  ? st === 'Cancelled'
+                                    ? 'bg-light-error text-white'
+                                    : 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                                  : 'border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                         <label className="flex flex-col gap-1 text-xs font-semibold">
                           Order Status
                           <select
@@ -1470,6 +1611,20 @@ export const AdminDashboardPage: React.FC = () => {
                           </select>
                         </label>
                         <label className="flex flex-col gap-1 text-xs font-semibold">
+                          Courier Name
+                          <input
+                            value={draft.courierName}
+                            onChange={(e) =>
+                              setOrderDrafts({
+                                ...orderDrafts,
+                                [order.id]: {...draft, courierName: e.target.value},
+                              })
+                            }
+                            placeholder="Steadfast / Pathao / RedX"
+                            className="rounded-lg px-3 py-2 text-xs font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-semibold">
                           Courier Tracking Code
                           <input
                             value={draft.trackingCode}
@@ -1483,26 +1638,106 @@ export const AdminDashboardPage: React.FC = () => {
                             className="rounded-lg px-3 py-2 text-xs font-mono font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
                           />
                         </label>
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={async () => {
-                            setBusyAction(true);
-                            try {
-                              await updateAdminOrder(user, order, draft);
-                              await loadWorkspace();
-                              showToast(`Updated ${order.orderNumber}`);
-                            } catch (err) {
-                              showToast(err instanceof Error ? err.message : 'Order update failed');
-                            } finally {
-                              setBusyAction(false);
+                        <label className="flex flex-col gap-1 text-xs font-semibold">
+                          Tracking Link (Optional)
+                          <input
+                            type="url"
+                            value={draft.trackingUrl}
+                            onChange={(e) =>
+                              setOrderDrafts({
+                                ...orderDrafts,
+                                [order.id]: {...draft, trackingUrl: e.target.value},
+                              })
                             }
-                          }}
-                          className="py-2 px-4 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-xs font-semibold"
-                        >
-                          Save Order Update
-                        </button>
+                            placeholder="https://steadfast.com.bd/t/..."
+                            className="rounded-lg px-3 py-2 text-xs font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-semibold">
+                          Rider Phone (Optional)
+                          <input
+                            value={draft.riderPhone}
+                            onChange={(e) =>
+                              setOrderDrafts({
+                                ...orderDrafts,
+                                [order.id]: {...draft, riderPhone: e.target.value},
+                              })
+                            }
+                            placeholder="+8801XXXXXXXXX"
+                            className="rounded-lg px-3 py-2 text-xs font-mono font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-semibold">
+                          Cancellation / Return Reason
+                          <input
+                            value={draft.statusReason}
+                            onChange={(e) =>
+                              setOrderDrafts({
+                                ...orderDrafts,
+                                [order.id]: {...draft, statusReason: e.target.value},
+                              })
+                            }
+                            placeholder="Optional note or cancellation reason"
+                            className="rounded-lg px-3 py-2 text-xs font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+                          />
+                        </label>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busyAction}
+                            onClick={() => commitOrderChange()}
+                            className="flex-1 py-2 px-4 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-xs font-semibold disabled:opacity-60"
+                          >
+                            Save &amp; Email
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction}
+                            title="Resend HTML Email for Current Status"
+                            onClick={() => commitOrderChange(undefined, true)}
+                            className="py-2 px-3 rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-60"
+                          >
+                            <Mail className="w-3.5 h-3.5" /> Resend
+                          </button>
+                        </div>
                       </div>
+
+                      {/* Per-Order Email Delivery Activity Log */}
+                      {order.emailLogs && order.emailLogs.length > 0 && (
+                        <div className="mt-1 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant text-[11px] flex flex-col gap-1">
+                          <span className="font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center gap-1">
+                            <Mail className="w-3 h-3" /> Email Activity Logs ({order.emailLogs.length})
+                          </span>
+                          <div className="flex flex-col gap-1 max-h-28 overflow-y-auto">
+                            {order.emailLogs
+                              .slice()
+                              .reverse()
+                              .map((eml) => (
+                                <div
+                                  key={eml.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container px-2.5 py-1"
+                                >
+                                  <span className="truncate">
+                                    <strong className="uppercase">{eml.recipientRole}</strong> ({eml.recipientEmail}) ·{' '}
+                                    {eml.event}
+                                    {eml.error ? ` — ${eml.error}` : ''}
+                                  </span>
+                                  <span
+                                    className={`font-semibold uppercase shrink-0 ${
+                                      eml.status === 'sent'
+                                        ? 'text-success'
+                                        : eml.status === 'failed'
+                                        ? 'text-light-error'
+                                        : 'text-amber-600 dark:text-amber-400'
+                                    }`}
+                                  >
+                                    {eml.status} · {formatDhakaDateTime(eml.timestamp)}
+                                  </span>
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1920,14 +2155,44 @@ export const AdminDashboardPage: React.FC = () => {
                           />
                           <button
                             type="button"
+                            disabled={busyAction}
                             onClick={async () => {
-                              await processReturnAndRefundAdmin(user, ret, 'approved', defaultAmt);
-                              await loadWorkspace();
-                              showToast('Return approved & refund recorded');
+                              setBusyAction(true);
+                              try {
+                                await processReturnAndRefundAdmin(user, ret, 'approved', defaultAmt);
+                                let toastMsg = 'Return approved & refund recorded';
+                                if (linkedOrder) {
+                                  const refundedOrder: Order = {
+                                    ...linkedOrder,
+                                    orderStatus: 'Refunded',
+                                    paymentStatus: 'refunded',
+                                    statusReason: ret.reason,
+                                  };
+                                  const emailRes = await sendOrderEmailNotifications({
+                                    event: 'CANCELLED_RETURNED',
+                                    order: refundedOrder,
+                                    websiteSettings,
+                                    shippingSettings,
+                                    reason: ret.reason,
+                                  });
+                                  await appendOrderEmailLogs(
+                                    refundedOrder.id,
+                                    refundedOrder.emailLogs,
+                                    emailRes.logs
+                                  );
+                                  if (emailRes.sentCount > 0 || emailRes.failedCount > 0) {
+                                    toastMsg = `${toastMsg} · ${emailRes.summaryMessage}`;
+                                  }
+                                }
+                                await loadWorkspace();
+                                showToast(toastMsg);
+                              } finally {
+                                setBusyAction(false);
+                              }
                             }}
-                            className="px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                            className="px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-60"
                           >
-                            Approve & Refund
+                            Approve &amp; Refund
                           </button>
                           <button
                             type="button"
@@ -2255,9 +2520,157 @@ export const AdminDashboardPage: React.FC = () => {
               </label>
             </div>
 
-            <button type="submit" disabled={busyAction} className="self-start px-6 py-2.5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-xs font-semibold">
-              Save Website Settings
-            </button>
+            {/* Automated EmailJS Configuration */}
+            <div className="pt-4 mt-2 border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-headline text-base font-bold flex items-center gap-2">
+                    <Mail className="w-4 h-4 text-light-primary dark:text-dark-primary" />
+                    Automated Order Email Notifications (EmailJS)
+                  </h3>
+                  <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Create a template in EmailJS with body <span className="font-mono">{'{{{html_body}}}'}</span>, subject{' '}
+                    <span className="font-mono">{'{{subject}}'}</span>, and To Email <span className="font-mono">{'{{to_email}}'}</span>.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={webDraft.emailNotifications?.enabled ?? true}
+                    onChange={(e) =>
+                      setWebDraft({
+                        ...webDraft,
+                        emailNotifications: {
+                          ...(webDraft.emailNotifications || EMAIL_NOTIFICATION_CONFIG),
+                          enabled: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Enable Auto Emails
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1 text-xs font-semibold">
+                  Admin Alert Email
+                  <input
+                    type="email"
+                    value={webDraft.emailNotifications?.adminEmail || ''}
+                    onChange={(e) =>
+                      setWebDraft({
+                        ...webDraft,
+                        emailNotifications: {
+                          ...(webDraft.emailNotifications || EMAIL_NOTIFICATION_CONFIG),
+                          adminEmail: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder={BOOTSTRAPPED_ADMIN_EMAIL}
+                    className="rounded-lg px-3 py-2 text-sm font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs font-semibold">
+                  EmailJS Service ID
+                  <input
+                    value={webDraft.emailNotifications?.serviceId || ''}
+                    onChange={(e) =>
+                      setWebDraft({
+                        ...webDraft,
+                        emailNotifications: {
+                          ...(webDraft.emailNotifications || EMAIL_NOTIFICATION_CONFIG),
+                          serviceId: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="service_xxxxxxx"
+                    className="rounded-lg px-3 py-2 text-sm font-mono font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs font-semibold">
+                  Customer HTML Template ID
+                  <input
+                    value={webDraft.emailNotifications?.customerTemplateId || ''}
+                    onChange={(e) =>
+                      setWebDraft({
+                        ...webDraft,
+                        emailNotifications: {
+                          ...(webDraft.emailNotifications || EMAIL_NOTIFICATION_CONFIG),
+                          customerTemplateId: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="template_xxxxxxx"
+                    className="rounded-lg px-3 py-2 text-sm font-mono font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs font-semibold">
+                  Admin Template ID (Optional)
+                  <input
+                    value={webDraft.emailNotifications?.adminTemplateId || ''}
+                    onChange={(e) =>
+                      setWebDraft({
+                        ...webDraft,
+                        emailNotifications: {
+                          ...(webDraft.emailNotifications || EMAIL_NOTIFICATION_CONFIG),
+                          adminTemplateId: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="Defaults to Customer Template ID"
+                    className="rounded-lg px-3 py-2 text-sm font-mono font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
+                  EmailJS Public Key
+                  <input
+                    value={webDraft.emailNotifications?.publicKey || ''}
+                    onChange={(e) =>
+                      setWebDraft({
+                        ...webDraft,
+                        emailNotifications: {
+                          ...(webDraft.emailNotifications || EMAIL_NOTIFICATION_CONFIG),
+                          publicKey: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="Public API key from EmailJS Account -> General"
+                    className="rounded-lg px-3 py-2 text-sm font-mono font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={busyAction}
+                  className="px-6 py-2.5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-xs font-semibold"
+                >
+                  Save Website &amp; Email Settings
+                </button>
+                <button
+                  type="button"
+                  disabled={testingEmail}
+                  onClick={async () => {
+                    setTestingEmail(true);
+                    try {
+                      const effectiveConfig = resolveEmailConfig(webDraft);
+                      const res = await sendTestOrderEmail({
+                        websiteSettings: webDraft,
+                        recipientEmail: effectiveConfig.adminEmail,
+                      });
+                      showToast(res.message);
+                    } finally {
+                      setTestingEmail(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-xs font-semibold disabled:opacity-60"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {testingEmail ? 'Sending Test Email...' : 'Send Test Email'}
+                </button>
+              </div>
+            </div>
           </form>
         )}
 

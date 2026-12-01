@@ -8,6 +8,7 @@ import {
   Clock,
   Loader2,
   Lock,
+  Mail,
   MapPin,
   RefreshCw,
   ShieldAlert,
@@ -17,8 +18,10 @@ import {
 import {z} from 'zod';
 import {useStore} from '../context/StoreContext';
 import {BD_DIVISIONS, formatBDT, normalizeBdPhone} from '../lib/bd-locations';
+import {sendOrderEmailNotifications} from '../lib/emailNotifications';
 import {checkoutSchema} from '../lib/validators';
 import {
+  appendOrderEmailLogs,
   createTransactionalOrder,
   validateCouponOnFirestore,
   verifySavedOrderById,
@@ -28,7 +31,17 @@ import type {Order, OrderVerificationStatus} from '../types/ecommerce';
 type CheckoutForm = z.infer<typeof checkoutSchema>;
 
 export const CheckoutPage: React.FC = () => {
-  const {user, profile, cart, products, shippingSettings, catalogLoadedFromDb, clearCart, showToast} = useStore();
+  const {
+    user,
+    profile,
+    cart,
+    products,
+    shippingSettings,
+    websiteSettings,
+    catalogLoadedFromDb,
+    clearCart,
+    showToast,
+  } = useStore();
   const [searchParams] = useSearchParams();
 
   const [couponCode, setCouponCode] = useState(searchParams.get('coupon') || '');
@@ -46,6 +59,7 @@ export const CheckoutPage: React.FC = () => {
   >(null);
   const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [emailSummary, setEmailSummary] = useState<string | null>(null);
 
   const {
     register,
@@ -286,6 +300,12 @@ export const CheckoutPage: React.FC = () => {
             <p className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Items: {createdOrder.items.map((item) => `${item.name} × ${item.quantity}`).join(', ')}
             </p>
+            {emailSummary && (
+              <p className="pt-1 text-xs flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <Mail className="w-3.5 h-3.5 text-light-primary dark:text-dark-primary shrink-0" />
+                <span>{emailSummary}</span>
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-3">
@@ -326,6 +346,7 @@ export const CheckoutPage: React.FC = () => {
     }
     setSubmitting(true);
     let savedOrder: Order | null = null;
+    let orderWasAlreadyExisted = false;
     try {
       const {order, alreadyExisted} = await createTransactionalOrder({
         uid: user.uid,
@@ -339,6 +360,7 @@ export const CheckoutPage: React.FC = () => {
         paymentMethod: data.paymentMethod,
       });
       savedOrder = order;
+      orderWasAlreadyExisted = alreadyExisted;
       setCreatedOrder(order);
       setVerificationStatus('Order Created');
       setVerificationIssueKind(null);
@@ -360,7 +382,23 @@ export const CheckoutPage: React.FC = () => {
     }
 
     if (savedOrder) {
-      await runOrderVerification(savedOrder);
+      const emailPromise = !orderWasAlreadyExisted
+        ? sendOrderEmailNotifications({
+            event: 'NEW_ORDER',
+            order: savedOrder,
+            websiteSettings,
+            shippingSettings,
+          }).then(async (emailRes) => {
+            setEmailSummary(emailRes.summaryMessage);
+            const mergedLogs = await appendOrderEmailLogs(savedOrder!.id, savedOrder!.emailLogs, emailRes.logs);
+            setCreatedOrder((prev) => (prev ? {...prev, emailLogs: mergedLogs} : prev));
+            if (emailRes.sentCount > 0 || emailRes.failedCount > 0) {
+              showToast(emailRes.summaryMessage);
+            }
+          })
+        : Promise.resolve();
+
+      await Promise.all([runOrderVerification(savedOrder), emailPromise]);
     }
   };
 

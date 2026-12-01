@@ -44,6 +44,7 @@ import type {
   Category,
   Coupon,
   CustomerShippingInfo,
+  EmailLogEntry,
   NotificationItem,
   Order,
   OrderItemSnapshot,
@@ -1053,32 +1054,78 @@ export function subscribeToOrderLookup(params: {
   );
 }
 
-export async function cancelCustomerOrder(order: Order) {
+export async function appendOrderEmailLogs(
+  orderId: string,
+  existingLogs: EmailLogEntry[] | undefined,
+  newEntries: EmailLogEntry[]
+): Promise<EmailLogEntry[]> {
+  if (!newEntries.length) return existingLogs || [];
+  const sanitized = newEntries.map((entry) => ({
+    id: String(entry.id || `eml-${Date.now()}`).slice(0, 80),
+    event: entry.event,
+    recipientRole: entry.recipientRole,
+    recipientEmail: String(entry.recipientEmail || '').slice(0, 200),
+    subject: String(entry.subject || '').slice(0, 180),
+    status: entry.status,
+    ...(entry.error ? {error: String(entry.error).slice(0, 200)} : {}),
+    timestamp: String(entry.timestamp || new Date().toISOString()).slice(0, 60),
+  }));
+  const merged = [...(existingLogs || []), ...sanitized].slice(-30);
+  try {
+    await updateDoc(doc(db, 'orders', orderId), {
+      emailLogs: merged,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('[SHIKDER EMAIL] Unable to persist emailLogs on order:', err);
+  }
+  return merged;
+}
+
+export async function cancelCustomerOrder(order: Order, reason?: string): Promise<Order> {
+  const safeReason = (reason || 'Cancelled by customer prior to dispatch').trim().slice(0, 300);
   try {
     const nextTimeline = [
       ...(order.timeline || []),
       {
         status: 'Cancelled',
-        note: 'Cancelled by customer prior to dispatch',
+        note: safeReason,
         timestamp: new Date().toISOString(),
         actor: 'Customer',
       },
     ].slice(-30);
     await updateDoc(doc(db, 'orders', order.id), {
       orderStatus: 'Cancelled',
+      statusReason: safeReason,
       timeline: nextTimeline,
       updatedAt: serverTimestamp(),
     });
+    return {
+      ...order,
+      orderStatus: 'Cancelled',
+      statusReason: safeReason,
+      timeline: nextTimeline,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
   }
 }
 
-export async function requestCustomerReturn(order: Order, reason: string) {
+export async function requestCustomerReturn(order: Order, reason: string): Promise<Order> {
   try {
     const batch = writeBatch(db);
     const returnId = `ret-${order.id}`;
     const safeReason = reason.trim().slice(0, 500);
+    const shortReason = safeReason.slice(0, 300);
+    const nextTimeline = [
+      ...(order.timeline || []),
+      {
+        status: 'Return Requested',
+        note: safeReason,
+        timestamp: new Date().toISOString(),
+        actor: 'Customer',
+      },
+    ].slice(-30);
     batch.set(doc(db, 'returns', returnId), {
       orderId: order.id,
       orderNumber: order.orderNumber.slice(0, 40),
@@ -1089,18 +1136,17 @@ export async function requestCustomerReturn(order: Order, reason: string) {
     });
     batch.update(doc(db, 'orders', order.id), {
       orderStatus: 'Return Requested',
-      timeline: [
-        ...(order.timeline || []),
-        {
-          status: 'Return Requested',
-          note: safeReason,
-          timestamp: new Date().toISOString(),
-          actor: 'Customer',
-        },
-      ].slice(-30),
+      statusReason: shortReason,
+      timeline: nextTimeline,
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
+    return {
+      ...order,
+      orderStatus: 'Return Requested',
+      statusReason: shortReason,
+      timeline: nextTimeline,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `returns/ret-${order.id}`);
   }
@@ -1433,22 +1479,46 @@ export async function deleteAdminBrand(user: User, brandId: string) {
 export async function updateAdminOrder(
   user: User,
   order: Order,
-  updates: {orderStatus: OrderStatus; paymentStatus: PaymentStatus; trackingCode: string}
-) {
+  updates: {
+    orderStatus: OrderStatus;
+    paymentStatus: PaymentStatus;
+    trackingCode: string;
+    courierName?: string;
+    trackingUrl?: string;
+    riderPhone?: string;
+    statusReason?: string;
+  }
+): Promise<Order> {
   try {
+    const cleanTracking = updates.trackingCode.trim().slice(0, 80);
+    const cleanCourier = (updates.courierName ?? order.courierName ?? '').trim().slice(0, 80);
+    const cleanTrackingUrl = (updates.trackingUrl ?? order.trackingUrl ?? '').trim().slice(0, 300);
+    const cleanRiderPhone = (updates.riderPhone ?? order.riderPhone ?? '').trim().slice(0, 30);
+    const cleanReason = (updates.statusReason ?? order.statusReason ?? '').trim().slice(0, 300);
+
     const timeline = [...(order.timeline || [])];
     if (updates.orderStatus !== order.orderStatus) {
+      const noteParts = [
+        cleanReason ? `Reason: ${cleanReason}` : '',
+        cleanCourier ? `Courier: ${cleanCourier}` : '',
+        cleanTracking ? `Tracking: ${cleanTracking}` : '',
+      ].filter(Boolean);
       timeline.push({
         status: updates.orderStatus,
-        note: updates.trackingCode ? `Tracking: ${updates.trackingCode}` : `Updated to ${updates.orderStatus}`,
+        note: noteParts.length ? noteParts.join(' · ') : `Updated to ${updates.orderStatus}`,
         timestamp: new Date().toISOString(),
         actor: user.email || 'Admin',
       });
     }
+
     await updateDoc(doc(db, 'orders', order.id), {
       orderStatus: updates.orderStatus,
       paymentStatus: updates.paymentStatus,
-      trackingCode: updates.trackingCode.trim().slice(0, 80),
+      trackingCode: cleanTracking,
+      courierName: cleanCourier,
+      trackingUrl: cleanTrackingUrl,
+      riderPhone: cleanRiderPhone,
+      statusReason: cleanReason,
       timeline: timeline.slice(-30),
       updatedAt: serverTimestamp(),
     });
@@ -1456,8 +1526,8 @@ export async function updateAdminOrder(
       userId: order.userId,
       targetRole: 'customer',
       title: `Order ${order.orderNumber}: ${updates.orderStatus}`.slice(0, 140),
-      body: (updates.trackingCode
-        ? `Tracking reference ${updates.trackingCode} added.`
+      body: (cleanTracking
+        ? `${cleanCourier ? `${cleanCourier} · ` : ''}Tracking reference ${cleanTracking} added.`
         : `Your order status is now ${updates.orderStatus}.`).slice(0, 500),
       type: 'order_update',
       isRead: false,
@@ -1471,6 +1541,18 @@ export async function updateAdminOrder(
       order.id,
       `${order.orderNumber} -> ${updates.orderStatus} (${updates.paymentStatus})`
     );
+
+    return {
+      ...order,
+      orderStatus: updates.orderStatus,
+      paymentStatus: updates.paymentStatus,
+      trackingCode: cleanTracking,
+      courierName: cleanCourier,
+      trackingUrl: cleanTrackingUrl,
+      riderPhone: cleanRiderPhone,
+      statusReason: cleanReason,
+      timeline: timeline.slice(-30),
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
   }
@@ -1570,6 +1652,7 @@ export async function processReturnAndRefundAdmin(
       await updateDoc(doc(db, 'orders', ret.orderId), {
         orderStatus: 'Refunded',
         paymentStatus: 'refunded',
+        statusReason: ret.reason.slice(0, 300),
         updatedAt: serverTimestamp(),
       });
     }

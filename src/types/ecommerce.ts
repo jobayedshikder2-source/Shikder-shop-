@@ -147,6 +147,33 @@ export interface CustomerShippingInfo {
   instructions?: string;
 }
 
+export type EmailNotificationEvent =
+  | 'NEW_ORDER'
+  | 'CONFIRMED_PROCESSING'
+  | 'SHIPPED_OUT_FOR_DELIVERY'
+  | 'DELIVERED'
+  | 'CANCELLED_RETURNED';
+
+export interface EmailLogEntry {
+  id: string;
+  event: EmailNotificationEvent;
+  recipientRole: 'customer' | 'admin';
+  recipientEmail: string;
+  subject: string;
+  status: 'sent' | 'failed' | 'skipped';
+  error?: string;
+  timestamp: string;
+}
+
+export interface EmailNotificationSettings {
+  enabled: boolean;
+  publicKey: string;
+  serviceId: string;
+  customerTemplateId: string;
+  adminTemplateId: string;
+  adminEmail: string;
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -166,6 +193,11 @@ export interface Order {
   verificationMessage?: string;
   verifiedAt?: unknown;
   trackingCode?: string;
+  courierName?: string;
+  trackingUrl?: string;
+  riderPhone?: string;
+  statusReason?: string;
+  emailLogs?: EmailLogEntry[];
   timeline: OrderTimelineEvent[];
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -284,4 +316,5 @@ export interface WebsiteSettings {
   showNewArrivals: boolean;
   showReviews: boolean;
   showNewsletter: boolean;
+  emailNotifications?: EmailNotificationSettings;
 }

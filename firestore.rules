@@ -176,7 +176,8 @@ service cloud.firestore {
           'subtotal', 'discountAmount', 'couponCode', 'deliveryCharge', 'totalAmount',
           'paymentMethod', 'paymentStatus', 'orderStatus',
           'verificationStatus', 'verificationMessage', 'verifiedAt',
-          'trackingCode', 'timeline', 'createdAt', 'updatedAt'
+          'trackingCode', 'courierName', 'trackingUrl', 'riderPhone', 'statusReason',
+          'emailLogs', 'timeline', 'createdAt', 'updatedAt'
         ]) &&
         isValidString(data.orderNumber, 6, 40) &&
         isValidString(data.idempotencyKey, 8, 128) &&
@@ -208,6 +209,11 @@ service cloud.firestore {
         (!('verificationMessage' in data) || isValidString(data.verificationMessage, 0, 300)) &&
         (!('verifiedAt' in data) || data.verifiedAt is timestamp) &&
         (!('trackingCode' in data) || isValidString(data.trackingCode, 0, 80)) &&
+        (!('courierName' in data) || isValidString(data.courierName, 0, 80)) &&
+        (!('trackingUrl' in data) || isValidString(data.trackingUrl, 0, 300)) &&
+        (!('riderPhone' in data) || isValidString(data.riderPhone, 0, 30)) &&
+        (!('statusReason' in data) || isValidString(data.statusReason, 0, 300)) &&
+        (!('emailLogs' in data) || (data.emailLogs is list && data.emailLogs.size() <= 30 && (data.emailLogs.size() == 0 || data.emailLogs[0] is map))) &&
         (!('timeline' in data) || (data.timeline is list && data.timeline.size() <= 30)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -475,15 +481,25 @@ service cloud.firestore {
           incoming().updatedAt == request.time
         ) || (
           existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().orderNumber == existing().orderNumber &&
+          incoming().idempotencyKey == existing().idempotencyKey &&
+          incoming().totalAmount == existing().totalAmount &&
+          incoming().paymentStatus == existing().paymentStatus &&
+          incoming().orderStatus == existing().orderStatus &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['emailLogs', 'updatedAt']) &&
+          incoming().updatedAt == request.time
+        ) || (
+          existing().userId == request.auth.uid &&
           existing().orderStatus in ['Pending', 'Confirmed'] &&
           incoming().orderStatus == 'Cancelled' &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'timeline', 'updatedAt']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'statusReason', 'timeline', 'emailLogs', 'updatedAt']) &&
           incoming().updatedAt == request.time
         ) || (
           existing().userId == request.auth.uid &&
           existing().orderStatus == 'Delivered' &&
           incoming().orderStatus == 'Return Requested' &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'timeline', 'updatedAt']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'statusReason', 'timeline', 'emailLogs', 'updatedAt']) &&
           incoming().updatedAt == request.time
         )
       );

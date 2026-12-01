@@ -149,6 +149,11 @@
         "verificationMessage": { "type": "string", "maxLength": 300 },
         "verifiedAt": { "type": "string", "format": "date-time" },
         "trackingCode": { "type": "string", "maxLength": 80 },
+        "courierName": { "type": "string", "maxLength": 80 },
+        "trackingUrl": { "type": "string", "maxLength": 300 },
+        "riderPhone": { "type": "string", "maxLength": 30 },
+        "statusReason": { "type": "string", "maxLength": 300 },
+        "emailLogs": { "type": "array" },
         "timeline": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

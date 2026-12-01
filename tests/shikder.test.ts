@@ -338,3 +338,150 @@ test('Order creation & verification separates Firestore save from verification, 
   assert.equal(retry.body.alreadyVerified, true);
 });
 
+test('Automated EmailJS notification module builds branded HTML templates, escapes XSS, and logs sent/failed/skipped deliveries', async () => {
+  const {
+    buildAdminEmailHtml,
+    buildCustomerEmailHtml,
+    escapeHtml,
+    mapOrderStatusToEmailEvent,
+    sendOrderEmailNotifications,
+  } = await import('../src/lib/emailNotifications.ts');
+
+  assert.equal(escapeHtml('<script>alert(1)</script>'), '&lt;script&gt;alert(1)&lt;/script&gt;');
+  assert.equal(mapOrderStatusToEmailEvent('Pending'), null);
+  assert.equal(mapOrderStatusToEmailEvent('Confirmed'), 'CONFIRMED_PROCESSING');
+  assert.equal(mapOrderStatusToEmailEvent('Processing'), 'CONFIRMED_PROCESSING');
+  assert.equal(mapOrderStatusToEmailEvent('Shipped'), 'SHIPPED_OUT_FOR_DELIVERY');
+  assert.equal(mapOrderStatusToEmailEvent('Out for Delivery'), 'SHIPPED_OUT_FOR_DELIVERY');
+  assert.equal(mapOrderStatusToEmailEvent('Delivered'), 'DELIVERED');
+  assert.equal(mapOrderStatusToEmailEvent('Cancelled'), 'CANCELLED_RETURNED');
+  assert.equal(mapOrderStatusToEmailEvent('Refunded'), 'CANCELLED_RETURNED');
+
+  const sampleOrder = {
+    id: 'ord_email_test_1',
+    orderNumber: 'ORD-2026-998877',
+    idempotencyKey: 'ord_email_test_1',
+    userId: 'usr-1',
+    customerInfo: {
+      fullName: 'Nadia <Rahman>',
+      phone: '+8801712345678',
+      email: 'nadia@example.com',
+      division: 'Dhaka',
+      district: 'Dhaka',
+      upazila: 'Savar',
+      area: 'Asuliya',
+      fullAddress: 'House 12, Asuliya',
+    },
+    items: [
+      {
+        productId: 'prod-1',
+        name: 'SHIKDER ANC Headphones',
+        slug: 'shikder-anc-headphones',
+        image: '',
+        sku: 'SHK-ANC-1',
+        variantLabel: 'Matte Black · L',
+        unitPrice: 2490,
+        quantity: 2,
+        lineTotal: 4980,
+      },
+    ],
+    subtotal: 4980,
+    discountAmount: 250,
+    couponCode: 'SHIKDER250',
+    deliveryCharge: 80,
+    totalAmount: 4810,
+    paymentMethod: 'cod' as const,
+    paymentStatus: 'unpaid' as const,
+    orderStatus: 'Shipped' as const,
+    trackingCode: 'STD-90909',
+    courierName: 'Steadfast Courier',
+    trackingUrl: 'https://steadfast.com.bd/t/STD-90909',
+    riderPhone: '+8801911223344',
+    statusReason: 'Customer requested size swap',
+    timeline: [],
+  };
+
+  const shippedHtml = buildCustomerEmailHtml({
+    event: 'SHIPPED_OUT_FOR_DELIVERY',
+    order: sampleOrder,
+    websiteSettings: DEFAULT_WEBSITE_SETTINGS,
+  });
+  assert.match(shippedHtml.html, /Nadia &lt;Rahman&gt;/);
+  assert.equal(shippedHtml.html.includes('<Rahman>'), false);
+  assert.match(shippedHtml.html, /Steadfast Courier/);
+  assert.match(shippedHtml.html, /STD-90909/);
+  assert.match(shippedHtml.html, /\+8801911223344/);
+  assert.match(shippedHtml.html, /৳4,810/);
+
+  const deliveredHtml = buildCustomerEmailHtml({
+    event: 'DELIVERED',
+    order: {...sampleOrder, orderStatus: 'Delivered'},
+    websiteSettings: DEFAULT_WEBSITE_SETTINGS,
+  });
+  assert.match(deliveredHtml.html, /Leave a Product Review/);
+
+  const adminNewOrderHtml = buildAdminEmailHtml({
+    event: 'NEW_ORDER',
+    order: {...sampleOrder, orderStatus: 'Pending'},
+    websiteSettings: DEFAULT_WEBSITE_SETTINGS,
+  });
+  assert.match(adminNewOrderHtml.subject, /ORD-2026-998877/);
+  assert.match(adminNewOrderHtml.html, /nadia@example\.com/);
+
+  // 1. Unconfigured EmailJS keys skip cleanly without throwing
+  const skipped = await sendOrderEmailNotifications({
+    event: 'NEW_ORDER',
+    order: sampleOrder,
+    websiteSettings: DEFAULT_WEBSITE_SETTINGS,
+  });
+  assert.equal(skipped.sentCount, 0);
+  assert.equal(skipped.skippedCount, 2);
+
+  // 2. Configured EmailJS dispatches via fetch for NEW_ORDER (2 recipients) and handles HTTP failures cleanly
+  const originalFetch = globalThis.fetch;
+  try {
+    let callCount = 0;
+    globalThis.fetch = (async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Response('OK', {status: 200});
+      }
+      return new Response('Invalid template', {status: 400});
+    }) as typeof fetch;
+
+    const configuredSettings = {
+      ...DEFAULT_WEBSITE_SETTINGS,
+      emailNotifications: {
+        enabled: true,
+        publicKey: 'pub_test_123',
+        serviceId: 'srv_test_123',
+        customerTemplateId: 'tpl_cust_123',
+        adminTemplateId: 'tpl_admin_123',
+        adminEmail: 'bnagladeshbodnaparty@gmail.com',
+      },
+    };
+
+    const batchRes = await sendOrderEmailNotifications({
+      event: 'CANCELLED_RETURNED',
+      order: {...sampleOrder, orderStatus: 'Cancelled'},
+      websiteSettings: configuredSettings,
+      reason: 'Customer requested cancellation',
+    });
+    assert.equal(batchRes.logs.length, 2);
+    assert.equal(batchRes.sentCount, 1);
+    assert.equal(batchRes.failedCount, 1);
+    assert.match(batchRes.summaryMessage, /Partial email delivery/);
+
+    const checkoutText = fs.readFileSync(new URL('../src/pages/CheckoutPage.tsx', import.meta.url), 'utf-8');
+    const detailText = fs.readFileSync(new URL('../src/pages/OrderDetailPage.tsx', import.meta.url), 'utf-8');
+    const adminText = fs.readFileSync(new URL('../src/pages/AdminDashboardPage.tsx', import.meta.url), 'utf-8');
+    assert.match(checkoutText, /sendOrderEmailNotifications/);
+    assert.match(detailText, /CANCELLED_RETURNED/);
+    assert.match(adminText, /sendTestOrderEmail/);
+    assert.match(adminText, /Email Activity Logs/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
