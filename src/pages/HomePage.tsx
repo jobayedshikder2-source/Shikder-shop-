@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {ArrowRight, Backpack, CheckCircle2, Coffee, Headphones, Shirt, ShieldCheck, Truck, Watch, Zap} from 'lucide-react';
+import {AnimatePresence, motion} from 'motion/react';
 import {useStore} from '../context/StoreContext';
 import {subscribeToNewsletter} from '../services/firestoreService';
 import {ProductCard} from '../components/ProductCard';
@@ -66,44 +67,84 @@ export const HomePage: React.FC = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 py-6 flex flex-col gap-10">
       {/* 1. Hero Showcase */}
-      <section aria-label="Featured showcase" className="relative rounded-2xl overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant bg-light-primary dark:bg-dark-surface-container min-h-[260px] md:min-h-[340px] flex items-center">
-        <ImageWithFallback
-          src={heroBanner?.imageUrl}
-          alt={heroBanner?.title || 'SHIKDER SHOP Flagship'}
-          priority
-          className="absolute inset-0 w-full h-full object-cover"
-        />
+      <motion.section
+        aria-label="Featured showcase"
+        initial={{opacity: 0, y: 10}}
+        animate={{opacity: 1, y: 0}}
+        transition={{duration: 0.3, ease: [0.22, 1, 0.36, 1]}}
+        className="relative rounded-2xl overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant bg-light-primary dark:bg-dark-surface-container min-h-[260px] md:min-h-[340px] flex items-center"
+      >
+        <motion.div
+          initial={{scale: 1.04, opacity: 0.85}}
+          animate={{scale: 1, opacity: 1}}
+          transition={{duration: 0.65, ease: [0.22, 1, 0.36, 1]}}
+          className="absolute inset-0"
+        >
+          <ImageWithFallback
+            src={heroBanner?.imageUrl}
+            alt={heroBanner?.title || 'SHIKDER SHOP Flagship'}
+            priority
+            className="w-full h-full object-cover"
+          />
+        </motion.div>
         <div className="absolute inset-0 bg-gradient-to-r from-[#08100D]/90 via-[#08100D]/70 to-transparent" />
         <div className="relative z-10 p-6 md:p-12 max-w-xl flex flex-col gap-3">
-          <span className="self-start px-3 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container text-xs font-bold tracking-wide">
+          <motion.span
+            initial={{opacity: 0, y: 8}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.25, delay: 0.05}}
+            className="self-start px-3 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container text-xs font-bold tracking-wide"
+          >
             {heroBanner?.badgeText || t('heroBadge')}
-          </span>
-          <h1 className="font-display text-3xl md:text-5xl font-extrabold text-white leading-tight text-balance">
+          </motion.span>
+          <motion.h1
+            initial={{opacity: 0, y: 10}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.28, delay: 0.1}}
+            className="font-display text-3xl md:text-5xl font-extrabold text-white leading-tight text-balance"
+          >
             {language === 'bn' && heroBanner?.titleBn ? heroBanner.titleBn : heroBanner?.title || t('heroTitle')}
-          </h1>
-          <p className="text-sm md:text-base text-white/85 max-w-md">
+          </motion.h1>
+          <motion.p
+            initial={{opacity: 0, y: 10}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.28, delay: 0.16}}
+            className="text-sm md:text-base text-white/85 max-w-md"
+          >
             {heroBanner?.subtitle || t('heroSubtitle')}
-          </p>
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          </motion.p>
+          <motion.div
+            initial={{opacity: 0, y: 10}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.28, delay: 0.22}}
+            className="flex flex-wrap items-center gap-3 pt-2"
+          >
             <Link
               to="/products?flash=true"
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-light-secondary text-light-on-secondary text-sm font-semibold hover:opacity-95 transition-opacity whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-light-secondary text-light-on-secondary text-sm font-semibold hover:opacity-95 transition-all active:scale-95 whitespace-nowrap"
             >
               <span>{t('shopFlashSale')}</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
               to="/products"
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-white/15 text-white border border-white/25 text-sm font-semibold hover:bg-white/25 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-white/15 text-white border border-white/25 text-sm font-semibold hover:bg-white/25 transition-all active:scale-95 whitespace-nowrap"
             >
               <span>{t('browseAll')}</span>
             </Link>
-          </div>
+          </motion.div>
         </div>
-      </section>
+      </motion.section>
 
       {/* Bangladesh Trust Strip */}
-      <section aria-label="Store guarantees" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <motion.section
+        aria-label="Store guarantees"
+        initial={{opacity: 0, y: 10}}
+        whileInView={{opacity: 1, y: 0}}
+        viewport={{once: true, amount: 0.2}}
+        transition={{duration: 0.25}}
+        className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+      >
         <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-4 flex items-center gap-3">
           <Truck className="w-5 h-5 text-light-primary dark:text-dark-primary shrink-0" />
           <div>
@@ -125,7 +166,7 @@ export const HomePage: React.FC = () => {
             <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">Inspect parcel & 7-day easy returns</p>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       {/* 2. Featured Categories */}
       <section aria-labelledby="cat-heading" className="flex flex-col gap-4">
@@ -136,19 +177,34 @@ export const HomePage: React.FC = () => {
           </Link>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-          {categories.map((cat) => (
-            <Link
+          {categories.map((cat, idx) => (
+            <motion.div
               key={cat.id}
-              to={`/categories/${cat.slug}`}
-              className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col items-center text-center gap-2 hover:border-light-primary dark:hover:border-dark-primary transition-colors"
+              initial={{opacity: 0, y: 10}}
+              whileInView={{opacity: 1, y: 0}}
+              viewport={{once: true, amount: 0.15}}
+              transition={{duration: 0.2, delay: Math.min(idx * 0.04, 0.2)}}
+              whileHover={{y: -3}}
+              whileTap={{scale: 0.98}}
             >
-              <span className="text-light-primary dark:text-dark-primary">
-                {CATEGORY_ICONS[cat.icon || 'headphones'] || <Headphones className="w-6 h-6" />}
-              </span>
-              <span className="text-sm font-semibold">
-                {language === 'bn' && cat.nameBn ? cat.nameBn : cat.name}
-              </span>
-            </Link>
+              <Link
+                to={`/categories/${cat.slug}`}
+                className="h-full rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col items-center text-center gap-2 hover:border-light-primary dark:hover:border-dark-primary transition-colors"
+              >
+                {cat.image ? (
+                  <div className="w-11 h-11 rounded-full overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant">
+                    <ImageWithFallback src={cat.image} alt={cat.name} className="w-full h-full object-cover" />
+                  </div>
+                ) : (
+                  <span className="text-light-primary dark:text-dark-primary">
+                    {CATEGORY_ICONS[cat.icon || 'headphones'] || <Headphones className="w-6 h-6" />}
+                  </span>
+                )}
+                <span className="text-sm font-semibold">
+                  {language === 'bn' && cat.nameBn ? cat.nameBn : cat.name}
+                </span>
+              </Link>
+            </motion.div>
           ))}
         </div>
       </section>
@@ -175,7 +231,13 @@ export const HomePage: React.FC = () => {
 
       {/* Promotional Coupon Banner */}
       {promoBanner && (
-        <section className="rounded-2xl bg-light-primary-container text-light-on-primary p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <motion.section
+          initial={{opacity: 0, y: 10}}
+          whileInView={{opacity: 1, y: 0}}
+          viewport={{once: true, amount: 0.2}}
+          transition={{duration: 0.24}}
+          className="rounded-2xl bg-light-primary-container text-light-on-primary p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+        >
           <div className="flex flex-col gap-1">
             <span className="text-xs font-semibold text-light-on-primary-container">Special Offer</span>
             <h3 className="font-headline text-xl font-bold">
@@ -189,12 +251,12 @@ export const HomePage: React.FC = () => {
             </span>
             <Link
               to="/products"
-              className="px-4 py-2 rounded-full bg-light-secondary text-light-on-secondary text-sm font-semibold whitespace-nowrap"
+              className="px-4 py-2 rounded-full bg-light-secondary text-light-on-secondary text-sm font-semibold whitespace-nowrap transition-transform active:scale-95"
             >
               Shop Now
             </Link>
           </div>
-        </section>
+        </motion.section>
       )}
 
       {/* 4. Curated Picks Tabs (Trending / Best Selling / New Arrivals / Recommended) */}
@@ -209,29 +271,48 @@ export const HomePage: React.FC = () => {
                 ['arrivals', t('newArrivals')],
                 ['recommended', t('recommended')],
               ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                role="tab"
-                aria-selected={activeTab === key}
-                type="button"
-                onClick={() => setActiveTab(key)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeTab === key
-                    ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([key, label]) => {
+              const isSelected = activeTab === key;
+              return (
+                <button
+                  key={key}
+                  role="tab"
+                  aria-selected={isSelected}
+                  type="button"
+                  onClick={() => setActiveTab(key)}
+                  className={`relative px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                    isSelected
+                      ? 'text-light-on-primary dark:text-dark-on-primary'
+                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  {isSelected && (
+                    <motion.span
+                      layoutId="home-curated-tab"
+                      transition={{type: 'spring', stiffness: 420, damping: 32}}
+                      className="absolute inset-0 rounded-lg bg-light-primary dark:bg-dark-primary"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {tabProducts.map((p) => (
-            <ProductCard key={p.id} product={p} />
-          ))}
-        </div>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{opacity: 0, y: 8}}
+            animate={{opacity: 1, y: 0}}
+            exit={{opacity: 0, y: -6}}
+            transition={{duration: 0.18, ease: 'easeOut'}}
+            className="grid grid-cols-2 md:grid-cols-4 gap-4"
+          >
+            {tabProducts.map((p) => (
+              <ProductCard key={p.id} product={p} />
+            ))}
+          </motion.div>
+        </AnimatePresence>
       </section>
 
       {/* 5. Customer Reviews & Newsletter */}

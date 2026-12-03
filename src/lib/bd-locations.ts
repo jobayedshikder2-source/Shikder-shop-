@@ -138,9 +138,46 @@ export function formatBDT(amount: number): string {
   return `৳${rounded.toLocaleString('en-US')}`;
 }
 
+export function sanitizeHttpUrl(raw?: string, fallback = ''): string {
+  const value = (raw || '').trim();
+  if (!value) return fallback;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
+export function sanitizeAppOrHttpUrl(raw?: string, fallback = '/products'): string {
+  const value = (raw || '').trim();
+  if (!value) return fallback;
+  if (value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\')) {
+    return value;
+  }
+  return sanitizeHttpUrl(value, fallback);
+}
+
 export function getWhatsAppUrl(phoneOrUrl?: string): string {
   const raw = (phoneOrUrl || '01996266204').trim();
-  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+        (host === 'wa.me' || host.endsWith('.wa.me') || host === 'whatsapp.com' || host.endsWith('.whatsapp.com'))
+      ) {
+        return parsed.href;
+      }
+    } catch {
+      return 'https://wa.me/8801996266204';
+    }
+    return 'https://wa.me/8801996266204';
+  }
   const digits = raw.replace(/\D/g, '');
   if (digits.startsWith('880')) return `https://wa.me/${digits}`;
   if (digits.startsWith('01')) return `https://wa.me/88${digits}`;
@@ -150,8 +187,26 @@ export function getWhatsAppUrl(phoneOrUrl?: string): string {
 export function getInstagramUrl(handleOrUrl?: string): string {
   const raw = (handleOrUrl || '').trim();
   if (!raw) return 'https://www.instagram.com/';
-  if (/^https?:\/\//i.test(raw)) return raw;
-  const cleanHandle = raw.replace(/^@+/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+        (host === 'instagram.com' || host === 'www.instagram.com')
+      ) {
+        return parsed.href;
+      }
+    } catch {
+      return 'https://www.instagram.com/';
+    }
+    return 'https://www.instagram.com/';
+  }
+  const cleanHandle = raw
+    .replace(/^@+/, '')
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
+    .replace(/[^a-zA-Z0-9._]/g, '')
+    .slice(0, 60);
   return cleanHandle ? `https://www.instagram.com/${cleanHandle}/` : 'https://www.instagram.com/';
 }
 

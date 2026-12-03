@@ -14,7 +14,8 @@ import {db, getFirebaseMessagingSafe} from '../lib/firebase';
 import {useStore} from '../context/StoreContext';
 import {BD_DIVISIONS, normalizeBdPhone} from '../lib/bd-locations';
 import {profileSchema} from '../lib/validators';
-import {updateCustomerProfile, uploadProductImage} from '../services/firestoreService';
+import {motion} from 'motion/react';
+import {updateCustomerProfile, uploadGalleryImage} from '../services/firestoreService';
 
 type ProfileForm = z.infer<typeof profileSchema>;
 
@@ -105,10 +106,10 @@ export const ProfilePage: React.FC = () => {
     if (!file) return;
     setUploadingPhoto(true);
     try {
-      const url = await uploadProductImage(file, `avatars/${user.uid}`);
+      const url = await uploadGalleryImage(file, `avatars/${user.uid}`);
       await updateProfile(user, {photoURL: url});
       await updateCustomerProfile(user.uid, {photoURL: url});
-      showToast('Profile photo updated');
+      showToast('Profile photo updated from gallery');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Upload failed — check Firebase Storage rules');
     } finally {
@@ -155,7 +156,12 @@ export const ProfilePage: React.FC = () => {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-6 flex flex-col gap-6">
+    <motion.div
+      initial={{opacity: 0, y: 12}}
+      animate={{opacity: 1, y: 0}}
+      transition={{duration: 0.25}}
+      className="max-w-4xl mx-auto px-4 py-6 flex flex-col gap-6"
+    >
       {/* Header Card */}
       <section className="rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
@@ -167,9 +173,9 @@ export const ProfilePage: React.FC = () => {
                 {(profile?.name || user.email || 'U').slice(0, 2).toUpperCase()}
               </div>
             )}
-            <label className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-light-surface-bright dark:bg-dark-surface-container border border-light-outline-variant flex items-center justify-center cursor-pointer" title="Upload photo">
+            <label className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-light-surface-bright dark:bg-dark-surface-container border border-light-outline-variant flex items-center justify-center cursor-pointer transition-transform hover:scale-105" title="Choose photo from gallery">
               <Camera className="w-3.5 h-3.5" />
-              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleAvatarUpload} disabled={uploadingPhoto} className="hidden" />
+              <input type="file" accept="image/*" onChange={handleAvatarUpload} disabled={uploadingPhoto} className="hidden" />
             </label>
           </div>
           <div>
@@ -296,6 +302,6 @@ export const ProfilePage: React.FC = () => {
           )}
         </div>
       </section>
-    </div>
+    </motion.div>
   );
 };

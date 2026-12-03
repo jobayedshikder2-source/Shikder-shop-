@@ -26,6 +26,7 @@ import {
   OperationType,
   storage,
 } from '../lib/firebase';
+import {getInstagramUrl, sanitizeAppOrHttpUrl, sanitizeHttpUrl} from '../lib/bd-locations';
 import {
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_SHIPPING_SETTINGS,
@@ -1402,7 +1403,15 @@ export async function fetchAdminWorkspaceData() {
 
 export async function saveAdminProduct(user: User, id: string | null, data: Omit<Product, 'id' | 'createdAt' | 'updatedAt'>) {
   const productId = id || `prod-${data.slug.slice(0, 40)}-${Date.now().toString(36)}`;
-  const {id: _ignoredId, createdAt: _ignoredCreated, updatedAt: _ignoredUpdated, ...cleanData} = data as Product;
+  const {id: _ignoredId, createdAt: _ignoredCreated, updatedAt: _ignoredUpdated, ...rawCleanData} = data as Product;
+  const cleanData = {
+    ...rawCleanData,
+    images: (rawCleanData.images || [])
+      .map((img) => sanitizeAppOrHttpUrl(img, ''))
+      .filter(Boolean)
+      .slice(0, 12),
+    videoUrl: sanitizeHttpUrl(rawCleanData.videoUrl, ''),
+  };
   try {
     const prodRef = doc(db, 'products', productId);
     const existingSnap = id ? await getDoc(prodRef).catch(() => null) : null;
@@ -1440,9 +1449,13 @@ export async function deleteAdminProduct(user: User, productId: string, name: st
 
 export async function saveAdminCategory(user: User, id: string | null, data: Omit<Category, 'id'>) {
   const catId = id || `cat-${data.slug.slice(0, 40)}`;
+  const cleanData: Omit<Category, 'id'> = {
+    ...data,
+    image: sanitizeAppOrHttpUrl(data.image, ''),
+  };
   try {
-    await setDoc(doc(db, 'categories', catId), data);
-    await logAdminAction(user, id ? 'UPDATE_CATEGORY' : 'CREATE_CATEGORY', 'categories', catId, data.name);
+    await setDoc(doc(db, 'categories', catId), cleanData);
+    await logAdminAction(user, id ? 'UPDATE_CATEGORY' : 'CREATE_CATEGORY', 'categories', catId, cleanData.name);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `categories/${catId}`);
   }
@@ -1459,9 +1472,13 @@ export async function deleteAdminCategory(user: User, catId: string) {
 
 export async function saveAdminBrand(user: User, id: string | null, data: Omit<Brand, 'id'>) {
   const brandId = id || `brand-${data.slug.slice(0, 40)}`;
+  const cleanData: Omit<Brand, 'id'> = {
+    ...data,
+    logo: sanitizeAppOrHttpUrl(data.logo, ''),
+  };
   try {
-    await setDoc(doc(db, 'brands', brandId), data);
-    await logAdminAction(user, id ? 'UPDATE_BRAND' : 'CREATE_BRAND', 'brands', brandId, data.name);
+    await setDoc(doc(db, 'brands', brandId), cleanData);
+    await logAdminAction(user, id ? 'UPDATE_BRAND' : 'CREATE_BRAND', 'brands', brandId, cleanData.name);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `brands/${brandId}`);
   }
@@ -1492,7 +1509,7 @@ export async function updateAdminOrder(
   try {
     const cleanTracking = updates.trackingCode.trim().slice(0, 80);
     const cleanCourier = (updates.courierName ?? order.courierName ?? '').trim().slice(0, 80);
-    const cleanTrackingUrl = (updates.trackingUrl ?? order.trackingUrl ?? '').trim().slice(0, 300);
+    const cleanTrackingUrl = sanitizeHttpUrl(updates.trackingUrl ?? order.trackingUrl, '').slice(0, 300);
     const cleanRiderPhone = (updates.riderPhone ?? order.riderPhone ?? '').trim().slice(0, 30);
     const cleanReason = (updates.statusReason ?? order.statusReason ?? '').trim().slice(0, 300);
 
@@ -1584,9 +1601,14 @@ export async function deleteAdminCoupon(user: User, code: string) {
 
 export async function saveAdminBanner(user: User, id: string | null, banner: Omit<Banner, 'id'>) {
   const bannerId = id || `banner-${Date.now().toString(36)}`;
+  const cleanBanner: Omit<Banner, 'id'> = {
+    ...banner,
+    imageUrl: sanitizeAppOrHttpUrl(banner.imageUrl, '/assets/catalog/hero_flagship.jpg'),
+    linkUrl: sanitizeAppOrHttpUrl(banner.linkUrl, '/products'),
+  };
   try {
-    await setDoc(doc(db, 'banners', bannerId), banner);
-    await logAdminAction(user, id ? 'UPDATE_BANNER' : 'CREATE_BANNER', 'banners', bannerId, banner.title);
+    await setDoc(doc(db, 'banners', bannerId), cleanBanner);
+    await logAdminAction(user, id ? 'UPDATE_BANNER' : 'CREATE_BANNER', 'banners', bannerId, cleanBanner.title);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `banners/${bannerId}`);
   }
@@ -1688,10 +1710,19 @@ export async function saveAdminSetting(
   key: 'shipping' | 'payments' | 'website',
   data: ShippingSettings | PaymentSettings | WebsiteSettings
 ) {
+  let cleanPayload = data;
+  if (key === 'website') {
+    const web = data as WebsiteSettings;
+    cleanPayload = {
+      ...web,
+      supportEmail: web.supportEmail.replace(/[\r\n\s<>]/g, '').slice(0, 200),
+      instagramUrl: getInstagramUrl(web.instagramUrl),
+    };
+  }
   try {
     await setDoc(doc(db, 'settings', key), {
       key,
-      data,
+      data: cleanPayload,
       updatedAt: serverTimestamp(),
     });
     await logAdminAction(user, 'UPDATE_SETTINGS', 'settings', key, `Updated ${key} configuration`);
@@ -1700,16 +1731,150 @@ export async function saveAdminSetting(
   }
 }
 
-export async function uploadProductImage(file: File, folder = 'products/uploads'): Promise<string> {
-  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-  if (!allowed.includes(file.type)) {
-    throw new Error('Only JPEG, PNG, and WebP images are allowed.');
+export type GalleryUploadFolder = 'products/uploads' | 'banners' | 'categories' | 'brands' | `avatars/${string}`;
+
+function isAllowedGalleryFolder(folder: string): boolean {
+  if (folder === 'products/uploads' || folder === 'banners' || folder === 'categories' || folder === 'brands') {
+    return true;
   }
-  if (file.size > 5 * 1024 * 1024) {
-    throw new Error('Image must be smaller than 5MB.');
+  return /^avatars\/[a-zA-Z0-9_-]{1,128}$/.test(folder);
+}
+
+export function detectImageMimeTypeFromMagicBytes(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | null {
+  if (bytes.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
   }
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const storageRef = ref(storage, `${folder}/${Date.now()}-${safeName}`);
-  const snap = await uploadBytes(storageRef, file, {contentType: file.type});
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  // GIF: GIF87a / GIF89a
+  if (
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    return 'image/gif';
+  }
+  return null;
+}
+
+async function optimizeGalleryImageForUpload(file: File, maxDimension = 1600): Promise<{blob: Blob; mime: 'image/jpeg' | 'image/png' | 'image/webp'; ext: string}> {
+  if (file.size === 0 || file.size > 20 * 1024 * 1024) {
+    throw new Error('Selected gallery photo must be non-empty and under 20MB.');
+  }
+
+  const headerBytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const detectedMime = detectImageMimeTypeFromMagicBytes(headerBytes);
+  const declaredType = (file.type || '').toLowerCase();
+  const isImageHint = declaredType.startsWith('image/') && declaredType !== 'image/svg+xml';
+
+  if (!detectedMime && !isImageHint) {
+    throw new Error('Invalid photo file. Please choose a photo from your device gallery.');
+  }
+
+  // Decode & re-encode via Canvas in browser to strip EXIF metadata & compress mobile camera photos cleanly
+  if (typeof document !== 'undefined') {
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Unsupported or corrupted photo format.'));
+          el.src = objectUrl;
+        });
+
+        const srcWidth = img.naturalWidth || img.width;
+        const srcHeight = img.naturalHeight || img.height;
+        if (srcWidth < 1 || srcHeight < 1) {
+          throw new Error('Selected file does not contain valid image dimensions.');
+        }
+
+        const scale = Math.min(1, maxDimension / Math.max(srcWidth, srcHeight));
+        const targetWidth = Math.max(1, Math.round(srcWidth * scale));
+        const targetHeight = Math.max(1, Math.round(srcHeight * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+          const targetMime: 'image/webp' | 'image/jpeg' =
+            detectedMime === 'image/png' ? 'image/webp' : 'image/webp';
+          const encoded = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), targetMime, 0.86)
+          );
+          if (encoded && encoded.size > 0 && encoded.size < 5 * 1024 * 1024) {
+            return {blob: encoded, mime: 'image/webp', ext: 'webp'};
+          }
+          const fallbackJpeg = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.84)
+          );
+          if (fallbackJpeg && fallbackJpeg.size > 0 && fallbackJpeg.size < 5 * 1024 * 1024) {
+            return {blob: fallbackJpeg, mime: 'image/jpeg', ext: 'jpg'};
+          }
+        }
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    } catch (decodeErr) {
+      if (!detectedMime) {
+        throw decodeErr instanceof Error ? decodeErr : new Error('Unable to read selected photo.');
+      }
+    }
+  }
+
+  if (detectedMime === 'image/jpeg' || detectedMime === 'image/png' || detectedMime === 'image/webp') {
+    if (file.size >= 5 * 1024 * 1024) {
+      throw new Error('Image must be smaller than 5MB.');
+    }
+    const ext = detectedMime === 'image/png' ? 'png' : detectedMime === 'image/webp' ? 'webp' : 'jpg';
+    return {blob: file, mime: detectedMime, ext};
+  }
+
+  throw new Error('Only JPEG, PNG, and WebP gallery photos are supported.');
+}
+
+export async function uploadGalleryImage(file: File, folder: GalleryUploadFolder = 'products/uploads'): Promise<string> {
+  if (!isAllowedGalleryFolder(folder)) {
+    throw new Error('Invalid storage destination.');
+  }
+  const processed = await optimizeGalleryImageForUpload(file);
+  const rawBase = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'photo';
+  const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${rawBase}.${processed.ext}`;
+  const storageRef = ref(storage, `${folder}/${fileName}`);
+  const snap = await uploadBytes(storageRef, processed.blob, {contentType: processed.mime});
   return getDownloadURL(snap.ref);
 }
+
+export const uploadProductImage = uploadGalleryImage;
+

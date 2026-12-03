@@ -1,6 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import {useParams, useSearchParams} from 'react-router-dom';
 import {Filter, Search} from 'lucide-react';
+import {motion} from 'motion/react';
 import {useStore} from '../context/StoreContext';
 import {ProductCard} from '../components/ProductCard';
 
@@ -70,7 +71,12 @@ export const ProductsPage: React.FC<{mode?: 'all' | 'category' | 'search'}> = ({
       : 'All Products';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6 flex flex-col gap-6">
+    <motion.div
+      initial={{opacity: 0, y: 8}}
+      animate={{opacity: 1, y: 0}}
+      transition={{duration: 0.22}}
+      className="max-w-7xl mx-auto px-4 py-6 flex flex-col gap-6"
+    >
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant dark:border-dark-outline-variant pb-4">
         <div>
           <h1 className="font-headline text-2xl md:text-3xl font-bold">{heading}</h1>
@@ -166,7 +172,7 @@ export const ProductsPage: React.FC<{mode?: 'all' | 'category' | 'search'}> = ({
               key={num}
               type="button"
               onClick={() => setPage(num)}
-              className={`w-9 h-9 rounded-full text-sm font-semibold tabular-nums ${
+              className={`w-9 h-9 rounded-full text-sm font-semibold tabular-nums transition-transform active:scale-95 ${
                 page === num
                   ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
                   : 'bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant'
@@ -177,6 +183,6 @@ export const ProductsPage: React.FC<{mode?: 'all' | 'category' | 'search'}> = ({
           ))}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 };

@@ -7,7 +7,7 @@ import {
   cancelCustomerOrder,
   requestCustomerReturn,
 } from '../services/firestoreService';
-import {formatBDT, formatDhakaDateTime} from '../lib/bd-locations';
+import {formatBDT, formatDhakaDateTime, sanitizeHttpUrl} from '../lib/bd-locations';
 import {sendOrderEmailNotifications} from '../lib/emailNotifications';
 import type {Order} from '../types/ecommerce';
 import {ImageWithFallback} from '../components/ImageWithFallback';
@@ -134,16 +134,19 @@ export const OrderDetailPage: React.FC = () => {
                     <span className="font-mono font-semibold">{order.riderPhone}</span>
                   </p>
                 )}
-                {order.trackingUrl && (
-                  <a
-                    href={order.trackingUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-light-primary dark:text-dark-primary underline"
-                  >
-                    Track Parcel Live <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
+                {(() => {
+                  const safeTrackUrl = sanitizeHttpUrl(order.trackingUrl);
+                  return safeTrackUrl ? (
+                    <a
+                      href={safeTrackUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-light-primary dark:text-dark-primary underline"
+                    >
+                      Track Parcel Live <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  ) : null;
+                })()}
               </div>
               {order.statusReason && (
                 <p className="mt-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2 text-xs">

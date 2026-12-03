@@ -48,6 +48,14 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isSafeWebUrl(val) {
+      return val == '' || val.matches('^https?://[^\\s]+$');
+    }
+
+    function isSafeAppLink(val) {
+      return val == '' || val.matches('^/([^/\\\\].*)?$') || val.matches('^https?://[^\\s]+$');
+    }
+
     // =========================================================================
     // Entity Validation Blueprints
     // =========================================================================
@@ -108,7 +116,7 @@ service cloud.firestore {
         data.regularPrice is number && data.regularPrice >= 0 &&
         (!('discountedPrice' in data) || (data.discountedPrice is number && data.discountedPrice >= 0)) &&
         (!('images' in data) || (data.images is list && data.images.size() <= 12 && (data.images.size() == 0 || data.images[0] is string))) &&
-        (!('videoUrl' in data) || isValidString(data.videoUrl, 0, 500)) &&
+        (!('videoUrl' in data) || (isValidString(data.videoUrl, 0, 500) && isSafeWebUrl(data.videoUrl))) &&
         (!('variants' in data) || (data.variants is list && data.variants.size() <= 30)) &&
         data.stockQuantity is number && data.stockQuantity >= 0 &&
         (!('specifications' in data) || (data.specifications is list && data.specifications.size() <= 30)) &&
@@ -210,7 +218,7 @@ service cloud.firestore {
         (!('verifiedAt' in data) || data.verifiedAt is timestamp) &&
         (!('trackingCode' in data) || isValidString(data.trackingCode, 0, 80)) &&
         (!('courierName' in data) || isValidString(data.courierName, 0, 80)) &&
-        (!('trackingUrl' in data) || isValidString(data.trackingUrl, 0, 300)) &&
+        (!('trackingUrl' in data) || (isValidString(data.trackingUrl, 0, 300) && isSafeWebUrl(data.trackingUrl))) &&
         (!('riderPhone' in data) || isValidString(data.riderPhone, 0, 30)) &&
         (!('statusReason' in data) || isValidString(data.statusReason, 0, 300)) &&
         (!('emailLogs' in data) || (data.emailLogs is list && data.emailLogs.size() <= 30 && (data.emailLogs.size() == 0 || data.emailLogs[0] is map))) &&
@@ -260,7 +268,8 @@ service cloud.firestore {
         (!('subtitle' in data) || isValidString(data.subtitle, 0, 240)) &&
         (!('badgeText' in data) || isValidString(data.badgeText, 0, 40)) &&
         isValidString(data.imageUrl, 5, 600) &&
-        (!('linkUrl' in data) || isValidString(data.linkUrl, 0, 300)) &&
+        isSafeAppLink(data.imageUrl) &&
+        (!('linkUrl' in data) || (isValidString(data.linkUrl, 0, 300) && isSafeAppLink(data.linkUrl))) &&
         data.placement in ['hero', 'promo', 'flash_sale'] &&
         (!('sortOrder' in data) || data.sortOrder is number) &&
         data.isActive is bool;
@@ -491,12 +500,24 @@ service cloud.firestore {
           incoming().updatedAt == request.time
         ) || (
           existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().orderNumber == existing().orderNumber &&
+          incoming().idempotencyKey == existing().idempotencyKey &&
+          incoming().totalAmount == existing().totalAmount &&
+          incoming().paymentStatus == existing().paymentStatus &&
+          incoming().createdAt == existing().createdAt &&
           existing().orderStatus in ['Pending', 'Confirmed'] &&
           incoming().orderStatus == 'Cancelled' &&
           incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'statusReason', 'timeline', 'emailLogs', 'updatedAt']) &&
           incoming().updatedAt == request.time
         ) || (
           existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().orderNumber == existing().orderNumber &&
+          incoming().idempotencyKey == existing().idempotencyKey &&
+          incoming().totalAmount == existing().totalAmount &&
+          incoming().paymentStatus == existing().paymentStatus &&
+          incoming().createdAt == existing().createdAt &&
           existing().orderStatus == 'Delivered' &&
           incoming().orderStatus == 'Return Requested' &&
           incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'statusReason', 'timeline', 'emailLogs', 'updatedAt']) &&

@@ -278,11 +278,45 @@ test('Order creation & verification separates Firestore save from verification, 
   assert.match(serverText, /alreadyVerified:\s*true/);
   assert.match(vercelVerifyText, /export default async function handler/);
 
-  // Exercise /api/checkout/verify Vercel handler directly for auth rejection, verification, and idempotent retry
-  const {default: verifyHandler} = await import('../api/checkout/verify.ts');
+  // Exercise /api/checkout/verify Vercel handler directly for auth rejection, cryptographic JWT verification, cross-user replay rejection, and idempotent retry
+  const crypto = await import('node:crypto');
+  const {default: verifyHandler, handleCheckoutVerify} = await import('../api/checkout/verify.ts');
   const {Readable} = await import('node:stream');
 
-  const invoke = async (headers: Record<string, string>, payload: unknown) => {
+  const {privateKey, publicKey} = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: {type: 'spki', format: 'pem'},
+    privateKeyEncoding: {type: 'pkcs8', format: 'pem'},
+  });
+
+  const signTestJwt = (payloadOverrides: Record<string, unknown> = {}) => {
+    const now = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(JSON.stringify({alg: 'RS256', kid: 'test-kid-1', typ: 'JWT'})).toString('base64url');
+    const payload = Buffer.from(
+      JSON.stringify({
+        aud: 'test-shikder-project',
+        iss: 'https://securetoken.google.com/test-shikder-project',
+        sub: 'uid_customer_1',
+        iat: now - 10,
+        auth_time: now - 10,
+        exp: now + 3600,
+        email: 'customer1@example.com',
+        email_verified: true,
+        ...payloadOverrides,
+      })
+    ).toString('base64url');
+    const signer = crypto.createSign('RSA-SHA256');
+    signer.update(`${header}.${payload}`);
+    signer.end();
+    const signature = signer.sign(privateKey).toString('base64url');
+    return `${header}.${payload}.${signature}`;
+  };
+
+  const invoke = async (
+    headers: Record<string, string>,
+    payload: unknown,
+    useTestCerts = true
+  ) => {
     const req = Readable.from([Buffer.from(JSON.stringify(payload))]) as unknown as Parameters<typeof verifyHandler>[0];
     req.method = 'POST';
     req.headers = headers;
@@ -300,11 +334,19 @@ test('Order creation & verification separates Firestore save from verification, 
         rawBody = chunk || '';
       },
     } as unknown as Parameters<typeof verifyHandler>[1];
-    await verifyHandler(req, res);
+
+    if (useTestCerts) {
+      await handleCheckoutVerify(req, res, {
+        projectId: 'test-shikder-project',
+        fetchCertificates: async () => ({'test-kid-1': publicKey}),
+      });
+    } else {
+      await verifyHandler(req, res);
+    }
     return {statusCode, body: JSON.parse(rawBody)};
   };
 
-  const unauth = await invoke({}, {});
+  const unauth = await invoke({}, {}, false);
   assert.equal(unauth.statusCode, 401);
   assert.equal(unauth.body.verified, false);
 
@@ -327,15 +369,34 @@ test('Order creation & verification separates Firestore save from verification, 
     paymentMethod: 'cod',
   };
 
-  const first = await invoke({authorization: 'Bearer sample-firebase-id-token-12345'}, samplePayload);
+  // Arbitrary dummy bearer strings must fail cryptographic signature validation
+  const dummyBearer = await invoke({authorization: 'Bearer sample-firebase-id-token-12345'}, samplePayload);
+  assert.equal(dummyBearer.statusCode, 401);
+  assert.equal(dummyBearer.body.verified, false);
+
+  // Expired RS256 token must be rejected
+  const expiredToken = signTestJwt({exp: Math.floor(Date.now() / 1000) - 120});
+  const expiredRes = await invoke({authorization: `Bearer ${expiredToken}`}, samplePayload);
+  assert.equal(expiredRes.statusCode, 401);
+  assert.equal(expiredRes.body.verified, false);
+
+  // Valid signed token succeeds and supports idempotent retry for the same customer uid
+  const validToken = signTestJwt({sub: 'uid_customer_1'});
+  const first = await invoke({authorization: `Bearer ${validToken}`}, samplePayload);
   assert.equal(first.statusCode, 200);
   assert.equal(first.body.verified, true);
   assert.equal(first.body.alreadyVerified, false);
 
-  const retry = await invoke({authorization: 'Bearer sample-firebase-id-token-12345'}, samplePayload);
+  const retry = await invoke({authorization: `Bearer ${validToken}`}, samplePayload);
   assert.equal(retry.statusCode, 200);
   assert.equal(retry.body.verified, true);
   assert.equal(retry.body.alreadyVerified, true);
+
+  // Another authenticated user replaying the same order idempotency key gets 403 Forbidden
+  const attackerToken = signTestJwt({sub: 'uid_attacker_99'});
+  const hijackAttempt = await invoke({authorization: `Bearer ${attackerToken}`}, samplePayload);
+  assert.equal(hijackAttempt.statusCode, 403);
+  assert.equal(hijackAttempt.body.verified, false);
 });
 
 test('Automated EmailJS notification module builds branded HTML templates, escapes XSS, and logs sent/failed/skipped deliveries', async () => {
@@ -483,5 +544,40 @@ test('Automated EmailJS notification module builds branded HTML templates, escap
     globalThis.fetch = originalFetch;
   }
 });
+
+test('URL sanitization blocks dangerous javascript:/data:/hostile URLs and local catalog uses gallery assets', async () => {
+  const {sanitizeHttpUrl, sanitizeAppOrHttpUrl} = await import('../src/lib/bd-locations.ts');
+  const {detectImageMimeTypeFromMagicBytes} = await import('../src/services/firestoreService.ts');
+
+  assert.equal(sanitizeHttpUrl('javascript:alert(1)', ''), '');
+  assert.equal(sanitizeHttpUrl('data:text/html,<script>alert(1)</script>', ''), '');
+  assert.equal(sanitizeHttpUrl('https://steadfast.com.bd/t/123', ''), 'https://steadfast.com.bd/t/123');
+  assert.equal(sanitizeAppOrHttpUrl('//evil.com/phish', '/products'), '/products');
+  assert.equal(sanitizeAppOrHttpUrl('/assets/catalog/hero_flagship.jpg', '/products'), '/assets/catalog/hero_flagship.jpg');
+  assert.equal(getInstagramUrl('javascript:alert(1)'), 'https://www.instagram.com/javascriptalert1/');
+  assert.equal(getInstagramUrl('https://evil.com/phish'), 'https://www.instagram.com/');
+  assert.equal(getWhatsAppUrl('https://evil.com/phish'), 'https://wa.me/8801996266204');
+
+  // Magic-byte verification rejects spoofed HTML/SVG bytes and accepts JPEG/PNG/WebP signatures
+  const jpegSig = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+  const pngSig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const htmlSpoof = new Uint8Array(Buffer.from('<svg onload=alert(1)>'));
+  assert.equal(detectImageMimeTypeFromMagicBytes(jpegSig), 'image/jpeg');
+  assert.equal(detectImageMimeTypeFromMagicBytes(pngSig), 'image/png');
+  assert.equal(detectImageMimeTypeFromMagicBytes(htmlSpoof), null);
+
+  // Seed catalog uses local /assets/catalog/ photos and zero external URLs
+  const seedText = fs.readFileSync(new URL('../src/data/seedCatalog.ts', import.meta.url), 'utf-8');
+  assert.equal(/lh3\.googleusercontent\.com/i.test(seedText), false);
+  assert.match(seedText, /\/assets\/catalog\/hero_flagship\.jpg/);
+
+  // GalleryPhotoPicker and AdminDashboardPage use gallery file inputs rather than external image URL fields
+  const pickerText = fs.readFileSync(new URL('../src/components/GalleryPhotoPicker.tsx', import.meta.url), 'utf-8');
+  const adminText = fs.readFileSync(new URL('../src/pages/AdminDashboardPage.tsx', import.meta.url), 'utf-8');
+  assert.match(pickerText, /accept="image\/\*"/);
+  assert.match(adminText, /<GalleryPhotoPicker/);
+  assert.equal(/placeholder="https:\/\/\.\.\. product photo URL"/i.test(adminText), false);
+});
+
 
 

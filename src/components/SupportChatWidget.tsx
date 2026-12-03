@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Loader2, MessageSquare, RotateCcw, Send, X} from 'lucide-react';
+import {AnimatePresence, motion} from 'motion/react';
 import {useStore} from '../context/StoreContext';
 import {subscribeToUserOrders} from '../services/firestoreService';
 import type {Order} from '../types/ecommerce';
@@ -171,12 +172,17 @@ export const SupportChatWidget: React.FC = () => {
 
   return (
     <>
-      {open && (
-        <section
-          role="dialog"
-          aria-label="SHIKDER SHOP Customer Support Chat"
-          className="fixed bottom-32 md:bottom-22 right-4 left-4 sm:left-auto sm:w-96 max-h-[min(520px,calc(100vh-10rem))] z-50 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl flex flex-col overflow-hidden"
-        >
+      <AnimatePresence>
+        {open && (
+          <motion.section
+            role="dialog"
+            aria-label="SHIKDER SHOP Customer Support Chat"
+            initial={{opacity: 0, y: 16, scale: 0.96}}
+            animate={{opacity: 1, y: 0, scale: 1}}
+            exit={{opacity: 0, y: 12, scale: 0.96}}
+            transition={{duration: 0.2, ease: [0.22, 1, 0.36, 1]}}
+            className="fixed bottom-32 md:bottom-22 right-4 left-4 sm:left-auto sm:w-96 max-h-[min(520px,calc(100vh-10rem))] z-50 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl flex flex-col overflow-hidden origin-bottom-right"
+          >
           {/* Header */}
           <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2 bg-light-surface-container-low dark:bg-dark-surface-container">
             <div className="min-w-0">
@@ -310,12 +316,15 @@ export const SupportChatWidget: React.FC = () => {
               <Send className="w-4 h-4" />
             </button>
           </form>
-        </section>
+        </motion.section>
       )}
+      </AnimatePresence>
 
       {/* Floating Launcher Button */}
-      <button
+      <motion.button
         type="button"
+        whileHover={{scale: 1.03}}
+        whileTap={{scale: 0.94}}
         onClick={() => setOpen((prev) => !prev)}
         aria-label={open ? 'Close store support chat' : 'Open store support chat'}
         aria-expanded={open}
@@ -323,7 +332,7 @@ export const SupportChatWidget: React.FC = () => {
       >
         {open ? <X className="w-4 h-4 shrink-0" /> : <MessageSquare className="w-4 h-4 shrink-0" />}
         <span>{open ? 'Close' : 'Ask Shop'}</span>
-      </button>
+      </motion.button>
     </>
   );
 };

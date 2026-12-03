@@ -33,12 +33,13 @@ import {
   Tag,
   Trash2,
   Truck,
-  Upload,
   Users,
   Zap,
 } from 'lucide-react';
+import {AnimatePresence, motion} from 'motion/react';
 import {useStore} from '../context/StoreContext';
 import {ImageWithFallback} from '../components/ImageWithFallback';
+import {GalleryPhotoPicker} from '../components/GalleryPhotoPicker';
 import {formatBDT, formatDhakaDateTime} from '../lib/bd-locations';
 import {
   EMAIL_NOTIFICATION_CONFIG,
@@ -68,7 +69,6 @@ import {
   seedInitialCatalogIfEmpty,
   sendAdminNotification,
   updateAdminOrder,
-  uploadProductImage,
 } from '../services/firestoreService';
 import type {
   AdminLog,
@@ -196,7 +196,7 @@ export const AdminDashboardPage: React.FC = () => {
     regularPrice: 1990,
     discountedPrice: 1490,
     stockQuantity: 25,
-    imageUrl: '',
+    images: [] as string[],
     videoUrl: '',
     shippingInfo: 'Same-day dispatch in Dhaka; 48-72 hours nationwide.',
     seoTitle: '',
@@ -210,8 +210,8 @@ export const AdminDashboardPage: React.FC = () => {
   });
 
   // Category & Brand forms
-  const [catForm, setCatForm] = useState({id: '', name: '', nameBn: '', slug: '', sortOrder: 1, isActive: true});
-  const [brandForm, setBrandForm] = useState({id: '', name: '', slug: '', isActive: true});
+  const [catForm, setCatForm] = useState({id: '', name: '', nameBn: '', slug: '', image: '', sortOrder: 1, isActive: true});
+  const [brandForm, setBrandForm] = useState({id: '', name: '', slug: '', logo: '', isActive: true});
 
   // Coupon form
   const [couponForm, setCouponForm] = useState({
@@ -461,7 +461,7 @@ export const AdminDashboardPage: React.FC = () => {
       regularPrice: 1990,
       discountedPrice: 1490,
       stockQuantity: 25,
-      imageUrl: '',
+      images: [],
       videoUrl: '',
       shippingInfo: 'Same-day dispatch inside Dhaka; 48–72h nationwide.',
       seoTitle: '',
@@ -490,7 +490,7 @@ export const AdminDashboardPage: React.FC = () => {
       regularPrice: p.regularPrice,
       discountedPrice: p.discountedPrice || 0,
       stockQuantity: p.stockQuantity,
-      imageUrl: p.images?.[0] || '',
+      images: Array.isArray(p.images) ? p.images.filter(Boolean) : [],
       videoUrl: p.videoUrl || '',
       shippingInfo: p.shippingInfo || '',
       seoTitle: p.seoTitle || '',
@@ -503,21 +503,6 @@ export const AdminDashboardPage: React.FC = () => {
       variantSize: p.variants?.[0]?.size || 'Standard',
     });
     setShowProductForm(true);
-  };
-
-  const handleProductImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setBusyAction(true);
-    try {
-      const url = await uploadProductImage(file);
-      setProdForm((prev) => ({...prev, imageUrl: url}));
-      showToast('Product image uploaded to Firebase Storage');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Image upload failed');
-    } finally {
-      setBusyAction(false);
-    }
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -546,7 +531,7 @@ export const AdminDashboardPage: React.FC = () => {
         brandId: prodForm.brandId,
         regularPrice: Number(prodForm.regularPrice),
         discountedPrice: Number(prodForm.discountedPrice) || 0,
-        images: prodForm.imageUrl.trim() ? [prodForm.imageUrl.trim()] : [],
+        images: prodForm.images.slice(0, 12),
         videoUrl: prodForm.videoUrl.trim(),
         variants: [
           {
@@ -757,6 +742,14 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </header>
 
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{opacity: 0, y: 6}}
+            animate={{opacity: 1, y: 0}}
+            exit={{opacity: 0, y: -4}}
+            transition={{duration: 0.16, ease: 'easeOut'}}
+          >
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
           <div className="flex flex-col gap-6">
@@ -1094,20 +1087,18 @@ export const AdminDashboardPage: React.FC = () => {
                       className="rounded-lg px-3 py-2 text-sm font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
                     />
                   </label>
-                  <div className="flex flex-col gap-1 text-xs font-semibold">
-                    <span>Product Image URL or Upload (JPEG/PNG/WebP &le;5MB)</span>
-                    <div className="flex gap-2">
-                      <input
-                        value={prodForm.imageUrl}
-                        onChange={(e) => setProdForm({...prodForm, imageUrl: e.target.value})}
-                        placeholder="https://..."
-                        className="flex-1 min-w-0 rounded-lg px-3 py-2 text-sm font-normal bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
-                      />
-                      <label className="px-3 py-2 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant cursor-pointer inline-flex items-center gap-1 text-xs font-semibold shrink-0">
-                        <Upload className="w-3.5 h-3.5" />
-                        <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleProductImageUpload} />
-                      </label>
-                    </div>
+                  <div className="md:col-span-3">
+                    <GalleryPhotoPicker
+                      label="Product Photos (From Device Gallery)"
+                      helperText="Select one or more photos directly from your phone or computer gallery. First photo acts as the Cover."
+                      folder="products/uploads"
+                      maxPhotos={12}
+                      photos={prodForm.images}
+                      onChange={(nextPhotos) => setProdForm((prev) => ({...prev, images: nextPhotos}))}
+                      disabled={busyAction}
+                      onError={showToast}
+                      onSuccess={showToast}
+                    />
                   </div>
                 </div>
 
@@ -1258,12 +1249,13 @@ export const AdminDashboardPage: React.FC = () => {
                     name: catForm.name.trim(),
                     nameBn: catForm.nameBn.trim(),
                     slug,
+                    image: catForm.image.trim(),
                     sortOrder: Number(catForm.sortOrder),
                     isActive: catForm.isActive,
                     icon: 'tag',
                   });
                   await refreshCatalog();
-                  setCatForm({id: '', name: '', nameBn: '', slug: '', sortOrder: categories.length + 1, isActive: true});
+                  setCatForm({id: '', name: '', nameBn: '', slug: '', image: '', sortOrder: categories.length + 1, isActive: true});
                   showToast('Category saved');
                 } finally {
                   setBusyAction(false);
@@ -1291,6 +1283,16 @@ export const AdminDashboardPage: React.FC = () => {
                 onChange={(e) => setCatForm({...catForm, slug: e.target.value})}
                 className="rounded-lg px-3 py-2 text-sm font-mono bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
               />
+              <GalleryPhotoPicker
+                label="Category Photo (From Gallery, Optional)"
+                folder="categories"
+                maxPhotos={1}
+                photos={catForm.image ? [catForm.image] : []}
+                onChange={(next) => setCatForm((prev) => ({...prev, image: next[0] || ''}))}
+                disabled={busyAction}
+                onError={showToast}
+                onSuccess={showToast}
+              />
               <label className="inline-flex items-center gap-2 text-xs font-semibold">
                 <input type="checkbox" checked={catForm.isActive} onChange={(e) => setCatForm({...catForm, isActive: e.target.checked})} />
                 Active
@@ -1303,11 +1305,18 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="lg:col-span-8 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {categories.map((c) => (
                 <div key={c.id} className="p-4 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-sm">{c.name} {c.nameBn ? `(${c.nameBn})` : ''}</p>
-                    <p className="font-mono text-xs text-light-on-surface-variant">/{c.slug} · {c.isActive ? 'Active' : 'Inactive'}</p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    {c.image && (
+                      <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-light-outline-variant dark:border-dark-outline-variant">
+                        <ImageWithFallback src={c.image} alt={c.name} className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm truncate">{c.name} {c.nameBn ? `(${c.nameBn})` : ''}</p>
+                      <p className="font-mono text-xs text-light-on-surface-variant">/{c.slug} · {c.isActive ? 'Active' : 'Inactive'}</p>
+                    </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() =>
@@ -1316,6 +1325,7 @@ export const AdminDashboardPage: React.FC = () => {
                           name: c.name,
                           nameBn: c.nameBn || '',
                           slug: c.slug,
+                          image: c.image || '',
                           sortOrder: c.sortOrder,
                           isActive: c.isActive,
                         })
@@ -1355,10 +1365,11 @@ export const AdminDashboardPage: React.FC = () => {
                   await saveAdminBrand(user, brandForm.id || null, {
                     name: brandForm.name.trim(),
                     slug,
+                    logo: brandForm.logo.trim(),
                     isActive: brandForm.isActive,
                   });
                   await refreshCatalog();
-                  setBrandForm({id: '', name: '', slug: '', isActive: true});
+                  setBrandForm({id: '', name: '', slug: '', logo: '', isActive: true});
                   showToast('Brand saved');
                 } finally {
                   setBusyAction(false);
@@ -1380,6 +1391,16 @@ export const AdminDashboardPage: React.FC = () => {
                 onChange={(e) => setBrandForm({...brandForm, slug: e.target.value})}
                 className="rounded-lg px-3 py-2 text-sm font-mono bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
               />
+              <GalleryPhotoPicker
+                label="Brand Logo Photo (From Gallery, Optional)"
+                folder="brands"
+                maxPhotos={1}
+                photos={brandForm.logo ? [brandForm.logo] : []}
+                onChange={(next) => setBrandForm((prev) => ({...prev, logo: next[0] || ''}))}
+                disabled={busyAction}
+                onError={showToast}
+                onSuccess={showToast}
+              />
               <label className="inline-flex items-center gap-2 text-xs font-semibold">
                 <input type="checkbox" checked={brandForm.isActive} onChange={(e) => setBrandForm({...brandForm, isActive: e.target.checked})} />
                 Active
@@ -1392,14 +1413,21 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="lg:col-span-8 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {brands.map((b) => (
                 <div key={b.id} className="p-4 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-sm">{b.name}</p>
-                    <p className="font-mono text-xs text-light-on-surface-variant">{b.slug} · {b.isActive ? 'Active' : 'Inactive'}</p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    {b.logo && (
+                      <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-light-outline-variant dark:border-dark-outline-variant">
+                        <ImageWithFallback src={b.logo} alt={b.name} className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm truncate">{b.name}</p>
+                      <p className="font-mono text-xs text-light-on-surface-variant">{b.slug} · {b.isActive ? 'Active' : 'Inactive'}</p>
+                    </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setBrandForm({id: b.id, name: b.name, slug: b.slug, isActive: b.isActive})}
+                      onClick={() => setBrandForm({id: b.id, name: b.name, slug: b.slug, logo: b.logo || '', isActive: b.isActive})}
                       className="px-3 py-1.5 rounded-lg border border-light-outline-variant text-xs font-semibold"
                     >
                       Edit
@@ -1953,7 +1981,14 @@ export const AdminDashboardPage: React.FC = () => {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!bannerForm.title.trim() || !bannerForm.imageUrl.trim()) return;
+                if (!bannerForm.title.trim()) {
+                  showToast('Banner title is required.');
+                  return;
+                }
+                if (!bannerForm.imageUrl.trim()) {
+                  showToast('Please select a banner photo from your device gallery.');
+                  return;
+                }
                 setBusyAction(true);
                 try {
                   await saveAdminBanner(user, bannerForm.id || null, {
@@ -1987,7 +2022,31 @@ export const AdminDashboardPage: React.FC = () => {
               }}
               className="lg:col-span-5 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-5 flex flex-col gap-3"
             >
-              <h2 className="font-headline text-base font-bold">{bannerForm.id ? 'Edit Banner' : 'Add Promotional Banner'}</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-headline text-base font-bold">{bannerForm.id ? 'Edit Banner' : 'Add Promotional Banner'}</h2>
+                {bannerForm.id && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBannerForm({
+                        id: '',
+                        title: '',
+                        titleBn: '',
+                        subtitle: '',
+                        badgeText: 'FEATURED',
+                        imageUrl: '',
+                        linkUrl: '/products',
+                        placement: 'hero',
+                        sortOrder: banners.length + 1,
+                        isActive: true,
+                      })
+                    }
+                    className="text-xs font-semibold text-light-on-surface-variant"
+                  >
+                    New Banner
+                  </button>
+                )}
+              </div>
               <input
                 required
                 placeholder="Banner Title"
@@ -2001,12 +2060,17 @@ export const AdminDashboardPage: React.FC = () => {
                 onChange={(e) => setBannerForm({...bannerForm, subtitle: e.target.value})}
                 className="rounded-lg px-3 py-2 text-sm bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
               />
-              <input
-                required
-                placeholder="Image URL (https://...)"
-                value={bannerForm.imageUrl}
-                onChange={(e) => setBannerForm({...bannerForm, imageUrl: e.target.value})}
-                className="rounded-lg px-3 py-2 text-sm bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+              <GalleryPhotoPicker
+                label="Banner Photo (From Device Gallery)"
+                helperText="Select a landscape photo directly from your device gallery."
+                folder="banners"
+                maxPhotos={1}
+                aspectClass="aspect-[16/9]"
+                photos={bannerForm.imageUrl ? [bannerForm.imageUrl] : []}
+                onChange={(next) => setBannerForm((prev) => ({...prev, imageUrl: next[0] || ''}))}
+                disabled={busyAction}
+                onError={showToast}
+                onSuccess={showToast}
               />
               <div className="grid grid-cols-2 gap-2">
                 <select
@@ -2047,17 +2111,39 @@ export const AdminDashboardPage: React.FC = () => {
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await deleteAdminBanner(user, b.id);
-                      await refreshCatalog();
-                      showToast('Banner deleted');
-                    }}
-                    className="px-3 py-1 rounded-lg border border-light-outline-variant text-xs font-semibold text-light-error"
-                  >
-                    Delete
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBannerForm({
+                          id: b.id,
+                          title: b.title,
+                          titleBn: b.titleBn || '',
+                          subtitle: b.subtitle || '',
+                          badgeText: b.badgeText || 'FEATURED',
+                          imageUrl: b.imageUrl || '',
+                          linkUrl: b.linkUrl || '/products',
+                          placement: b.placement,
+                          sortOrder: b.sortOrder ?? 1,
+                          isActive: b.isActive,
+                        })
+                      }
+                      className="px-3 py-1 rounded-lg border border-light-outline-variant text-xs font-semibold"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteAdminBanner(user, b.id);
+                        await refreshCatalog();
+                        showToast('Banner deleted');
+                      }}
+                      className="px-3 py-1 rounded-lg border border-light-outline-variant text-xs font-semibold text-light-error"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -2718,6 +2804,8 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </div>
         )}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );

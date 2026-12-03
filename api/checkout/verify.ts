@@ -1,7 +1,9 @@
 import type {IncomingMessage, ServerResponse} from 'node:http';
 import {z} from 'zod';
+import {verifyFirebaseIdToken, type VerifyFirebaseTokenOptions} from '../../server/firebaseAuth.ts';
 
 const BD_PHONE_REGEX = /^(?:\+?880|0)1[3-9]\d{8}$/;
+const MAX_BODY_BYTES = 64 * 1024;
 
 const checkoutVerifySchema = z.object({
   orderId: z
@@ -37,6 +39,7 @@ const checkoutVerifySchema = z.object({
 });
 
 interface VerifiedRecord {
+  uid: string;
   orderNumber?: string;
   totalAmount?: number;
   verifiedAt: string;
@@ -54,38 +57,56 @@ function sendJson(res: VercelLikeRes, statusCode: number, payload: unknown) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.end(JSON.stringify(payload));
 }
 
 async function readJsonBody(req: VercelLikeReq): Promise<unknown> {
   if (req.body !== undefined) {
     if (typeof req.body === 'string') {
+      if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
+        throw new Error('PAYLOAD_TOO_LARGE');
+      }
       return JSON.parse(req.body);
     }
     return req.body;
   }
+
+  let totalBytes = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    totalBytes += buf.length;
+    if (totalBytes > MAX_BODY_BYTES) {
+      throw new Error('PAYLOAD_TOO_LARGE');
+    }
+    chunks.push(buf);
   }
+
   const raw = Buffer.concat(chunks).toString('utf-8').trim();
   if (!raw) return {};
   return JSON.parse(raw);
 }
 
-export default async function handler(req: VercelLikeReq, res: VercelLikeRes) {
+export async function handleCheckoutVerify(
+  req: VercelLikeReq,
+  res: VercelLikeRes,
+  authOptions?: VerifyFirebaseTokenOptions
+) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     sendJson(res, 405, {ok: false, verified: false, error: 'Method not allowed'});
     return;
   }
 
-  const authHeader = String(req.headers.authorization || '');
-  if (!authHeader.startsWith('Bearer ') || authHeader.slice(7).trim().length < 20) {
+  let authUser;
+  try {
+    authUser = await verifyFirebaseIdToken(String(req.headers.authorization || ''), authOptions);
+  } catch {
     sendJson(res, 401, {
       ok: false,
       verified: false,
-      error: 'Authenticated customer session token is required to verify this order.',
+      error: 'Valid authenticated Firebase customer session is required to verify this order.',
     });
     return;
   }
@@ -93,7 +114,11 @@ export default async function handler(req: VercelLikeReq, res: VercelLikeRes) {
   let body: unknown;
   try {
     body = await readJsonBody(req);
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+      sendJson(res, 413, {ok: false, verified: false, error: 'Verification payload exceeds maximum allowed size.'});
+      return;
+    }
     sendJson(res, 400, {ok: false, verified: false, error: 'Malformed JSON verification payload.'});
     return;
   }
@@ -121,6 +146,14 @@ export default async function handler(req: VercelLikeReq, res: VercelLikeRes) {
   const resolvedOrderId = orderId || idempotencyKey;
   const existing = verifiedOrders.get(resolvedOrderId);
   if (existing) {
+    if (existing.uid !== authUser.uid) {
+      sendJson(res, 403, {
+        ok: false,
+        verified: false,
+        error: 'This order reference belongs to another customer session.',
+      });
+      return;
+    }
     if (
       (existing.orderNumber && orderNumber && existing.orderNumber !== orderNumber) ||
       (existing.totalAmount !== undefined && totalAmount !== undefined && existing.totalAmount !== totalAmount)
@@ -147,7 +180,7 @@ export default async function handler(req: VercelLikeReq, res: VercelLikeRes) {
   }
 
   const verifiedAt = new Date().toISOString();
-  verifiedOrders.set(resolvedOrderId, {orderNumber, totalAmount, verifiedAt});
+  verifiedOrders.set(resolvedOrderId, {uid: authUser.uid, orderNumber, totalAmount, verifiedAt});
 
   if (verifiedOrders.size > 500) {
     const firstKey = verifiedOrders.keys().next().value;
@@ -164,4 +197,8 @@ export default async function handler(req: VercelLikeReq, res: VercelLikeRes) {
     paymentMethod,
     verifiedAt,
   });
+}
+
+export default async function handler(req: VercelLikeReq, res: VercelLikeRes) {
+  return handleCheckoutVerify(req, res);
 }

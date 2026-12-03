@@ -20,8 +20,17 @@ service firebase.storage {
       );
     }
 
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidFileName(fileName) {
+      return fileName is string && fileName.size() >= 1 && fileName.size() <= 150 && fileName.matches('^[a-zA-Z0-9._-]+$');
+    }
+
     function isValidImage() {
       return request.resource != null &&
+        request.resource.size > 0 &&
         request.resource.size < 5 * 1024 * 1024 &&
         request.resource.contentType.matches('image/(jpeg|png|webp)');
     }
@@ -33,29 +42,29 @@ service firebase.storage {
 
     // Public catalog assets (products, categories, brands, banners) - Admin write only
     match /products/{productId}/{fileName} {
-      allow read: if true;
-      allow write: if isAdmin() && isValidImage();
+      allow read: if isValidId(productId) && isValidFileName(fileName);
+      allow write: if isValidId(productId) && isValidFileName(fileName) && isAdmin() && isValidImage();
     }
 
     match /banners/{fileName} {
-      allow read: if true;
-      allow write: if isAdmin() && isValidImage();
+      allow read: if isValidFileName(fileName);
+      allow write: if isValidFileName(fileName) && isAdmin() && isValidImage();
     }
 
     match /brands/{fileName} {
-      allow read: if true;
-      allow write: if isAdmin() && isValidImage();
+      allow read: if isValidFileName(fileName);
+      allow write: if isValidFileName(fileName) && isAdmin() && isValidImage();
     }
 
     match /categories/{fileName} {
-      allow read: if true;
-      allow write: if isAdmin() && isValidImage();
+      allow read: if isValidFileName(fileName);
+      allow write: if isValidFileName(fileName) && isAdmin() && isValidImage();
     }
 
     // Customer profile avatars - Owner read/write only, max 5MB image
     match /avatars/{uid}/{fileName} {
-      allow read: if isOwner(uid) || isAdmin();
-      allow write: if isOwner(uid) && isValidImage();
+      allow read: if isValidId(uid) && isValidFileName(fileName) && (isOwner(uid) || isAdmin());
+      allow write: if isValidId(uid) && isValidFileName(fileName) && isOwner(uid) && isValidImage();
     }
   }
 }

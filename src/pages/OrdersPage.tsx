@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Package, Search, X} from 'lucide-react';
+import {AnimatePresence, motion} from 'motion/react';
 import {useStore} from '../context/StoreContext';
 import {fetchCustomerOrders} from '../services/firestoreService';
 import {formatBDT, formatDhakaDateTime} from '../lib/bd-locations';
@@ -85,23 +86,31 @@ export const OrdersPage: React.FC = () => {
       </div>
 
       {/* Live Order Tracker Panel when an Order ID is selected or searched */}
-      {trackedOrderId && (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Tracking ID: <span className="font-mono">{trackedOrderId}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setTrackedOrderId(null)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-light-on-surface-variant hover:text-light-error"
-            >
-              <X className="w-3.5 h-3.5" /> Close Tracker
-            </button>
-          </div>
-          <OrderTracker orderId={trackedOrderId} showSummaryLink />
-        </div>
-      )}
+      <AnimatePresence>
+        {trackedOrderId && (
+          <motion.div
+            initial={{opacity: 0, y: -8}}
+            animate={{opacity: 1, y: 0}}
+            exit={{opacity: 0, y: -6}}
+            transition={{duration: 0.2}}
+            className="flex flex-col gap-2"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Tracking ID: <span className="font-mono">{trackedOrderId}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setTrackedOrderId(null)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-light-on-surface-variant hover:text-light-error"
+              >
+                <X className="w-3.5 h-3.5" /> Close Tracker
+              </button>
+            </div>
+            <OrderTracker orderId={trackedOrderId} showSummaryLink />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {loading ? (
         <div className="p-8 text-center text-sm">Loading orders...</div>
@@ -114,8 +123,14 @@ export const OrdersPage: React.FC = () => {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {filtered.map((order) => (
-            <article key={order.id} className="rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-5 flex flex-col gap-3">
+          {filtered.map((order, idx) => (
+            <motion.article
+              key={order.id}
+              initial={{opacity: 0, y: 10}}
+              animate={{opacity: 1, y: 0}}
+              transition={{duration: 0.2, delay: Math.min(idx * 0.04, 0.24)}}
+              className="rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-5 flex flex-col gap-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-sm font-bold">{order.orderNumber}</span>
@@ -145,19 +160,19 @@ export const OrdersPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setTrackedOrderId(order.id)}
-                    className="px-4 py-1.5 rounded-full border border-light-primary dark:border-dark-primary text-light-primary dark:text-dark-primary text-xs font-semibold"
+                    className="px-4 py-1.5 rounded-full border border-light-primary dark:border-dark-primary text-light-primary dark:text-dark-primary text-xs font-semibold transition-transform active:scale-95"
                   >
                     Live Status
                   </button>
                   <Link
                     to={`/orders/${order.id}`}
-                    className="px-4 py-1.5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-xs font-semibold"
+                    className="px-4 py-1.5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-xs font-semibold transition-transform active:scale-95"
                   >
                     Track & Details
                   </Link>
                 </div>
               </div>
-            </article>
+            </motion.article>
           ))}
         </div>
       )}

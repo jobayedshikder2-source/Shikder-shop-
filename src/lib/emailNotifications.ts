@@ -16,7 +16,7 @@
  *    You can also define VITE_EMAILJS_* variables in your environment / Vercel dashboard.
  */
 
-import {formatBDT} from './bd-locations';
+import {formatBDT, sanitizeHttpUrl} from './bd-locations';
 import {BOOTSTRAPPED_ADMIN_EMAIL} from './firebase';
 import type {
   EmailLogEntry,
@@ -67,10 +67,7 @@ function isConfiguredValue(value: string | undefined): boolean {
 }
 
 function sanitizeUrl(url: string | undefined, fallback: string): string {
-  const raw = (url || '').trim();
-  if (!raw) return fallback;
-  if (/^https?:\/\//i.test(raw)) return raw;
-  return fallback;
+  return sanitizeHttpUrl(url, fallback);
 }
 
 function getAppBaseUrl(): string {
@@ -651,7 +648,7 @@ async function dispatchEmailJs(params: {
       delivery_address: `${params.order.customerInfo.fullAddress}, ${params.order.customerInfo.district}`,
       tracking_code: params.trackingCode ?? params.order.trackingCode ?? '',
       courier_name: params.courierName ?? params.order.courierName ?? '',
-      tracking_url: params.trackingUrl ?? params.order.trackingUrl ?? '',
+      tracking_url: sanitizeHttpUrl(params.trackingUrl ?? params.order.trackingUrl, ''),
       rider_phone: params.riderPhone ?? params.order.riderPhone ?? '',
       reason: params.reason ?? params.order.statusReason ?? '',
     },

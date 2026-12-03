@@ -29,7 +29,7 @@ export const SEED_PRODUCTS: (Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & {
     regularPrice: 4200,
     discountedPrice: 3490,
     images: [
-      'https://lh3.googleusercontent.com/aida/ALJJyrDkJafx8RO0T1tV5oN_JjTEiIb7OY8ZOckLnrsU7B6am7b0-vjX_BByFPGWTdI0UuqD5RA_FsZQA6C_UrwHJGfeKBr_VV0GkCDoAD8-lHxj-ibbmdCarzME-lycXoDYi4LeoHJY4YY8uQdXAVIbooHWkcNICBBdx3KCoiNnhJ9c_YMetjIV-oqi9hEAFHaOKWVPVowHQZYTtiWvk4wjC8M7UQn5wI1OjbQyR3moR5tzL-Bh-NuW9LH_hvCWn_no',
+      '/assets/catalog/anc_headphones.jpg',
     ],
     variants: [
       {id: 'var-sp-green', color: 'Forest Green', size: 'Standard', sku: 'SHK-AUD-101-GRN', stock: 18},
@@ -66,7 +66,7 @@ export const SEED_PRODUCTS: (Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & {
     regularPrice: 5500,
     discountedPrice: 4290,
     images: [
-      'https://lh3.googleusercontent.com/aida/ALJJyrBp9U-W7V4AfmMDpRIQWL_9U48eDg1TbS8n5n9MAA0Mn_xaV551Hawk8zBE2GWr6XdmYLVuieOxhiy4mIJf2dkjJP76kL4rcFzrMIV4PCTPT1dFYAFXk_9MSixE8wXBmdLXfRxv3vZDth1zA6oxo3ebmySBgRjbc1tLq5eHbzfg5VkJEh4MA6yuHyXq19xzDAlOIMYzopxS6vi7rd-6p-6bqnDuZ1h-lakUuUaShe9BI00Hqj_hflEgwz0',
+      '/assets/catalog/amoled_smartwatch.jpg',
     ],
     variants: [
       {id: 'var-pw-slate', color: 'Charcoal Slate', size: '46mm', sku: 'SHK-WTC-204-SLT', stock: 22},
@@ -103,7 +103,7 @@ export const SEED_PRODUCTS: (Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & {
     regularPrice: 2250,
     discountedPrice: 1850,
     images: [
-      'https://lh3.googleusercontent.com/aida/ALJJyrDgF46VgVZF72FXzoTuWPGIoYZf2U4nDu9wtaKILfkFZFXUze8mu8ykbaqtWthys4MnM7zUyJcPMYs-fYbd521F-NAH2y_b8cfuEFvNpQqtBwff_Uqa-4mPyVQtY618jnyIwbI2iNVjM0cL0UcFkqu_h3VoXbOmzrYCgI4ywby0AsaR7-yLUpd9jKWDjHXGWec-LzejmeY4sSkw7SiiVnbmnM-kC90rUuNFtip7ZVHRXsgJFKvx',
+      '/assets/catalog/emerald_panjabi.jpg',
     ],
     variants: [
       {id: 'var-ep-m', color: 'Bengal Emerald', size: 'M (40)', sku: 'SHK-FSH-309-M', stock: 14},
@@ -141,7 +141,7 @@ export const SEED_PRODUCTS: (Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & {
     regularPrice: 2100,
     discountedPrice: 1690,
     images: [
-      'https://lh3.googleusercontent.com/aida/ALJJyrC_R7uuC5UTofVcwrlq0lDheh6rB-wFT4SHY3MBXqRzixSX_0Hehu9ysfPOX7c9ieNVJpIetFM_B-jJivRYemOePXK7KdcGnZJ34vtZhvkOfZtJQsXBfddD0oUqyaLK_KEwu4aqYlv-Ekv0_-svUQjYcMfINAhdtiyYMdHJmx13IhQGmregE6WTRvhaOsHdRsy_SbRziRHqU0Cz-HKT__NnWw-h1rXlwDxD0m7agndCzcw-Dn1M',
+      '/assets/catalog/tws_earbuds.jpg',
     ],
     variants: [
       {id: 'var-ae-white', color: 'Matte White', size: 'Standard', sku: 'SHK-AUD-118-WHT', stock: 28},
@@ -176,7 +176,7 @@ export const SEED_PRODUCTS: (Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & {
     regularPrice: 2650,
     discountedPrice: 2150,
     images: [
-      'https://lh3.googleusercontent.com/aida/ALJJyrDnddj2I6Y1j0ddGnNi_p4wsxGEvX5ajpwAmvcShF_wX11t_r2anIb1luPQoHgc1SEuPT7eFUxKMjDisY0NMfSf4ePq2YD1OUsvqE9IHzZwnogZeJDjv3cRfaUBl3sUB0x8SezJfJecEQcmEVmUfbeVoJkL8SILN9QnxGoA0zgmFjRJX5PjhYWoDJYEiz7iEagD3ndq3uvDdE0aVlomny3ek0BKyt5IrRSQSNdLVqQiqfxKnTOwhJls',
+      '/assets/catalog/commuter_backpack.jpg',
     ],
     variants: [
       {id: 'var-cp-olive', color: 'Deep Olive', size: '22L', sku: 'SHK-TRV-402-OLV', stock: 19},
@@ -211,7 +211,7 @@ export const SEED_PRODUCTS: (Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & {
     regularPrice: 1790,
     discountedPrice: 1450,
     images: [
-      'https://lh3.googleusercontent.com/aida/ALJJyrAEsmL1dzIRB_5U8Cg7r_JCRf_9BY0n8EktIcza5K6ifnNiBVXK7Swcggm-CR-TaX9aoN_kM21H56Wn0zJFEsMfQGqnvuP4ZMNPNSZse2dTfv78ukdllCbvTsqThEOKpI_tiLIh4AyUacqavz3eazz8hlOewighXEkZAPmoUC2a4QJY02gz4P2l_3EPltf8qKDWQv6WYvWCcskNn_6ApW62IQltFYOFiqNJQX8AVajl3-NMOgK6',
+      '/assets/catalog/brewmaster_kettle.svg',
     ],
     variants: [
       {id: 'var-bk-steel', color: 'Brushed Steel', size: '1.5L', sku: 'SHK-HOM-505-STL', stock: 26},
@@ -241,8 +241,7 @@ export const SEED_BANNERS: (Omit<Banner, 'id'> & {id: string})[] = [
     titleBn: 'প্রতিদিনের সেরা প্রযুক্তি ও ফ্যাশন, দ্রুত ডেলিভারি',
     subtitle: '100% authentic gear with official Bangladesh warranty and Cash on Delivery.',
     badgeText: 'UP TO 30% OFF',
-    imageUrl:
-      'https://lh3.googleusercontent.com/aida/ALJJyrCIsZMyFwsLiPNzQw4wzQnWgjhAqE1HqcTaPtztLVbPX-RNukmAYHVL1VfARRQ1b_HOqSHUmaCvoJPtSNdOr7tAevQ8NaYk9FOnN3qs9wD3eYOpsTtuY5jefbTm5d51GoQHzzAQsvbBERJZ0Q844Dv9Z3BKGIyB1_stTGjunfpK4sp4nc7eFzH9U25eXJoHQD88CesQp0uif1gkQxi4uIpsWSrl3VmimCdWFvZdsk6BJL7PE1BkU7stf6nFMsX-',
+    imageUrl: '/assets/catalog/hero_flagship.jpg',
     linkUrl: '/products?flash=true',
     placement: 'hero',
     sortOrder: 1,
@@ -254,8 +253,7 @@ export const SEED_BANNERS: (Omit<Banner, 'id'> & {id: string})[] = [
     titleBn: '৳২,০০০+ অর্ডারে ৳২৫০ ছাড়',
     subtitle: 'Apply code SHIKDER250 at checkout',
     badgeText: 'SHIKDER250',
-    imageUrl:
-      'https://lh3.googleusercontent.com/aida/ALJJyrCIsZMyFwsLiPNzQw4wzQnWgjhAqE1HqcTaPtztLVbPX-RNukmAYHVL1VfARRQ1b_HOqSHUmaCvoJPtSNdOr7tAevQ8NaYk9FOnN3qs9wD3eYOpsTtuY5jefbTm5d51GoQHzzAQsvbBERJZ0Q844Dv9Z3BKGIyB1_stTGjunfpK4sp4nc7eFzH9U25eXJoHQD88CesQp0uif1gkQxi4uIpsWSrl3VmimCdWFvZdsk6BJL7PE1BkU7stf6nFMsX-',
+    imageUrl: '/assets/catalog/hero_flagship.jpg',
     linkUrl: '/products',
     placement: 'promo',
     sortOrder: 2,

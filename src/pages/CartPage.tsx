@@ -1,6 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {ArrowRight, Minus, Plus, ShoppingBag, Trash2, Truck} from 'lucide-react';
+import {AnimatePresence, motion} from 'motion/react';
 import {useStore} from '../context/StoreContext';
 import {formatBDT} from '../lib/bd-locations';
 import {validateCouponOnFirestore} from '../services/firestoreService';
@@ -94,11 +95,17 @@ export const CartPage: React.FC = () => {
             </span>
           </div>
 
-          {enrichedItems.map((item) => (
-            <article
-              key={`${item.productId}-${item.variantId || 'std'}`}
-              className="rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex gap-4"
-            >
+          <AnimatePresence initial={false}>
+            {enrichedItems.map((item) => (
+              <motion.article
+                key={`${item.productId}-${item.variantId || 'std'}`}
+                layout
+                initial={{opacity: 0, y: 10}}
+                animate={{opacity: 1, y: 0}}
+                exit={{opacity: 0, x: -20}}
+                transition={{duration: 0.2}}
+                className="rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex gap-4"
+              >
               <Link to={`/products/${item.product.slug}`} className="w-24 h-24 rounded-lg overflow-hidden shrink-0 bg-light-surface-container">
                 <ImageWithFallback src={item.product.images?.[0]} alt={item.product.name} className="w-full h-full object-cover" />
               </Link>
@@ -147,8 +154,9 @@ export const CartPage: React.FC = () => {
                   </div>
                 </div>
               </div>
-            </article>
+            </motion.article>
           ))}
+          </AnimatePresence>
         </div>
 
         {/* Summary & Coupon */}

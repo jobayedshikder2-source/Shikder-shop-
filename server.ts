@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import express, {type NextFunction, type Request, type Response} from 'express';
 import {GoogleGenAI, ThinkingLevel} from '@google/genai';
 import {z} from 'zod';
+import {verifyFirebaseIdToken} from './server/firebaseAuth.ts';
 
 dotenv.config();
 
@@ -15,9 +16,42 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 const BD_PHONE_REGEX = /^(?:\+?880|0)1[3-9]\d{8}$/;
+const DEFAULT_CANONICAL_ORIGIN = 'https://shikder-shop.vercel.app';
+const SAFE_HOST_REGEX = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/;
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function resolveSafeOrigin(req: Request): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured && !configured.startsWith('MY_')) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return `${parsed.protocol}//${parsed.host}`;
+      }
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+
+  const rawHost = String(req.get('host') || '').trim();
+  const proto = req.protocol === 'http' ? 'http' : 'https';
+  if (rawHost && SAFE_HOST_REGEX.test(rawHost) && !rawHost.includes('..')) {
+    return `${proto}://${rawHost}`;
+  }
+  return DEFAULT_CANONICAL_ORIGIN;
+}
 
 // In-memory sliding-window rate limiter & recent idempotency guard
 interface VerifiedOrderEntry {
+  uid: string;
   ts: number;
   orderNumber?: string;
   totalAmount?: number;
@@ -30,6 +64,16 @@ const seenIdempotencyKeys = new Map<string, VerifiedOrderEntry>();
 function rateLimitApi(req: Request, res: Response, next: NextFunction) {
   const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
   const now = Date.now();
+
+  if (rateBuckets.size > 1000) {
+    for (const [k, entry] of rateBuckets.entries()) {
+      if (now > entry.resetAt) rateBuckets.delete(k);
+    }
+    if (rateBuckets.size > 1000) {
+      rateBuckets.clear();
+    }
+  }
+
   const bucket = rateBuckets.get(ip);
   if (!bucket || now > bucket.resetAt) {
     rateBuckets.set(ip, {count: 1, resetAt: now + 60_000});
@@ -168,13 +212,15 @@ async function createApp() {
     });
   });
 
-  app.post('/api/checkout/verify', rateLimitApi, (req, res) => {
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ') || authHeader.slice(7).trim().length < 20) {
+  app.post('/api/checkout/verify', rateLimitApi, async (req, res) => {
+    let authUser;
+    try {
+      authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    } catch {
       res.status(401).json({
         ok: false,
         verified: false,
-        error: 'Authenticated customer session token is required to verify this order.',
+        error: 'Valid authenticated Firebase customer session is required to verify this order.',
       });
       return;
     }
@@ -203,6 +249,14 @@ async function createApp() {
     const now = Date.now();
     const existing = seenIdempotencyKeys.get(resolvedOrderId);
     if (existing && now - existing.ts < 30 * 60_000) {
+      if (existing.uid !== authUser.uid) {
+        res.status(403).json({
+          ok: false,
+          verified: false,
+          error: 'This order reference belongs to another customer session.',
+        });
+        return;
+      }
       if (
         (existing.orderNumber && orderNumber && existing.orderNumber !== orderNumber) ||
         (existing.totalAmount !== undefined && totalAmount !== undefined && existing.totalAmount !== totalAmount)
@@ -229,7 +283,13 @@ async function createApp() {
     }
 
     const verifiedAt = new Date().toISOString();
-    seenIdempotencyKeys.set(resolvedOrderId, {ts: now, orderNumber, totalAmount, verifiedAt});
+    seenIdempotencyKeys.set(resolvedOrderId, {
+      uid: authUser.uid,
+      ts: now,
+      orderNumber,
+      totalAmount,
+      verifiedAt,
+    });
 
     // Prune stale idempotency entries
     if (seenIdempotencyKeys.size > 500) {
@@ -364,21 +424,25 @@ async function createApp() {
 
       res.json({reply});
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to reach Gemini assistant right now.';
+      const msg = err instanceof Error ? err.message : '';
       const status =
         msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
           ? 429
           : msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')
             ? 403
             : 500;
-      res.status(status).json({error: msg});
+      const clientMessage =
+        status === 429
+          ? 'Too many chat requests right now. Please wait a moment and try again.'
+          : status === 403
+            ? 'Assistant credentials are invalid or lack permission.'
+            : 'Unable to reach support assistant right now. Please try again shortly.';
+      res.status(status).json({error: clientMessage});
     }
   });
 
   app.get('/robots.txt', (req, res) => {
-    const origin = process.env.APP_URL && !process.env.APP_URL.startsWith('MY_')
-      ? process.env.APP_URL
-      : `${req.protocol}://${req.get('host')}`;
+    const origin = resolveSafeOrigin(req);
     res.type('text/plain').send(
       [
         'User-agent: *',
@@ -394,9 +458,7 @@ async function createApp() {
   });
 
   app.get('/sitemap.xml', (req, res) => {
-    const origin = process.env.APP_URL && !process.env.APP_URL.startsWith('MY_')
-      ? process.env.APP_URL
-      : `${req.protocol}://${req.get('host')}`;
+    const origin = escapeXml(resolveSafeOrigin(req));
     const urls = [
       '/',
       '/products',

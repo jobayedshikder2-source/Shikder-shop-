@@ -1,6 +1,7 @@
-import React from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {Heart, ShoppingBag, Star} from 'lucide-react';
+import {Check, Heart, ShoppingBag, Star} from 'lucide-react';
+import {motion} from 'motion/react';
 import {useStore} from '../context/StoreContext';
 import {formatBDT} from '../lib/bd-locations';
 import type {Product} from '../types/ecommerce';
@@ -8,6 +9,8 @@ import {ImageWithFallback} from './ImageWithFallback';
 
 export const ProductCard: React.FC<{product: Product}> = ({product}) => {
   const {addToCart, toggleWishlist, wishlist, language, t, categories} = useStore();
+  const [justAdded, setJustAdded] = useState(false);
+  const timerRef = useRef<number | null>(null);
   const isSaved = wishlist.includes(product.id);
   const effectivePrice =
     product.discountedPrice && product.discountedPrice > 0 && product.discountedPrice < product.regularPrice
@@ -20,15 +23,35 @@ export const ProductCard: React.FC<{product: Product}> = ({product}) => {
   const categoryName = categories.find((c) => c.id === product.categoryId)?.name || 'Catalog';
   const displayName = language === 'bn' && product.nameBn ? product.nameBn : product.name;
 
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleAdd = () => {
+    addToCart(product);
+    setJustAdded(true);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setJustAdded(false), 1200);
+  };
+
   return (
-    <article className="group h-full rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3.5 flex flex-col justify-between gap-3 transition-transform duration-150 hover:-translate-y-0.5">
+    <motion.article
+      initial={{opacity: 0, y: 12}}
+      whileInView={{opacity: 1, y: 0}}
+      viewport={{once: true, amount: 0.12}}
+      whileHover={{y: -3}}
+      transition={{duration: 0.22, ease: [0.22, 1, 0.36, 1]}}
+      className="group h-full rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3.5 flex flex-col justify-between gap-3 transition-shadow duration-200 hover:shadow-md"
+    >
       <div className="flex flex-col gap-3">
         <div className="relative rounded-lg overflow-hidden bg-light-surface-container-low dark:bg-dark-surface-container aspect-[4/3]">
           <Link to={`/products/${product.slug}`} className="block w-full h-full">
             <ImageWithFallback
               src={product.images?.[0]}
               alt={product.name}
-              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
             />
           </Link>
           {discountPct > 0 && (
@@ -36,8 +59,11 @@ export const ProductCard: React.FC<{product: Product}> = ({product}) => {
               -{discountPct}%
             </span>
           )}
-          <button
+          <motion.button
             type="button"
+            whileTap={{scale: 0.85}}
+            animate={{scale: isSaved ? [1, 1.15, 1] : 1}}
+            transition={{duration: 0.22}}
             onClick={() => toggleWishlist(product.id)}
             aria-label={isSaved ? 'Remove from wishlist' : 'Add to wishlist'}
             className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center border transition-colors ${
@@ -47,7 +73,7 @@ export const ProductCard: React.FC<{product: Product}> = ({product}) => {
             }`}
           >
             <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
-          </button>
+          </motion.button>
         </div>
 
         <div className="flex flex-col gap-1">
@@ -84,19 +110,22 @@ export const ProductCard: React.FC<{product: Product}> = ({product}) => {
         </div>
       </div>
 
-      <button
+      <motion.button
         type="button"
+        whileTap={{scale: product.stockQuantity > 0 ? 0.96 : 1}}
         disabled={product.stockQuantity <= 0}
-        onClick={() => addToCart(product)}
-        className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap transition-transform active:scale-95 ${
+        onClick={handleAdd}
+        className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap transition-colors ${
           product.stockQuantity > 0
-            ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:opacity-95'
+            ? justAdded
+              ? 'bg-success text-white'
+              : 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:opacity-95'
             : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-outline dark:text-dark-outline cursor-not-allowed'
         }`}
       >
-        <ShoppingBag className="w-4 h-4 shrink-0" />
-        <span>{product.stockQuantity > 0 ? t('addToCart') : t('outOfStock')}</span>
-      </button>
-    </article>
+        {justAdded ? <Check className="w-4 h-4 shrink-0" /> : <ShoppingBag className="w-4 h-4 shrink-0" />}
+        <span>{product.stockQuantity > 0 ? (justAdded ? 'Added' : t('addToCart')) : t('outOfStock')}</span>
+      </motion.button>
+    </motion.article>
   );
 };

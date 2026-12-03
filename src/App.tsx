@@ -1,5 +1,6 @@
 import React, {useEffect} from 'react';
 import {BrowserRouter, Navigate, Route, Routes, useLocation} from 'react-router-dom';
+import {MotionConfig} from 'motion/react';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {Layout} from './components/Layout';
 import {StoreProvider} from './context/StoreContext';
@@ -36,43 +37,45 @@ const ScrollToTop: React.FC = () => {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <StoreProvider>
-        <BrowserRouter>
-          <ScrollToTop />
-          <Layout>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/products" element={<ProductsPage mode="all" />} />
-              <Route path="/products/:slug" element={<ProductDetailsPage />} />
-              <Route path="/categories" element={<CategoriesPage />} />
-              <Route path="/categories/:slug" element={<ProductsPage mode="category" />} />
-              <Route path="/search" element={<ProductsPage mode="search" />} />
-              <Route path="/cart" element={<CartPage />} />
-              <Route path="/wishlist" element={<WishlistPage />} />
-              <Route path="/checkout" element={<CheckoutPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<Navigate to="/login" replace />} />
-              <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
-              <Route path="/profile" element={<ProfilePage />} />
-              <Route path="/orders" element={<OrdersPage />} />
-              <Route path="/orders/:orderId" element={<OrderDetailPage />} />
-              <Route path="/track-order" element={<OrdersPage />} />
-              <Route path="/track-order/:orderId" element={<OrderDetailPage />} />
-              <Route path="/notifications" element={<NotificationsPage />} />
-              <Route path="/contact" element={<ContactPage />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="/faq" element={<FaqPage />} />
-              <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-              <Route path="/terms" element={<TermsPage />} />
-              <Route path="/return-policy" element={<ReturnPolicyPage />} />
-              <Route path="/offline" element={<OfflinePage />} />
-              <Route path="/admin/*" element={<AdminDashboardPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Layout>
-        </BrowserRouter>
-      </StoreProvider>
-    </ErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <ErrorBoundary>
+        <StoreProvider>
+          <BrowserRouter>
+            <ScrollToTop />
+            <Layout>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/products" element={<ProductsPage mode="all" />} />
+                <Route path="/products/:slug" element={<ProductDetailsPage />} />
+                <Route path="/categories" element={<CategoriesPage />} />
+                <Route path="/categories/:slug" element={<ProductsPage mode="category" />} />
+                <Route path="/search" element={<ProductsPage mode="search" />} />
+                <Route path="/cart" element={<CartPage />} />
+                <Route path="/wishlist" element={<WishlistPage />} />
+                <Route path="/checkout" element={<CheckoutPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<Navigate to="/login" replace />} />
+                <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
+                <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/orders" element={<OrdersPage />} />
+                <Route path="/orders/:orderId" element={<OrderDetailPage />} />
+                <Route path="/track-order" element={<OrdersPage />} />
+                <Route path="/track-order/:orderId" element={<OrderDetailPage />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/faq" element={<FaqPage />} />
+                <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+                <Route path="/return-policy" element={<ReturnPolicyPage />} />
+                <Route path="/offline" element={<OfflinePage />} />
+                <Route path="/admin/*" element={<AdminDashboardPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Layout>
+          </BrowserRouter>
+        </StoreProvider>
+      </ErrorBoundary>
+    </MotionConfig>
   );
 }

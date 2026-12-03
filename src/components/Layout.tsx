@@ -15,6 +15,7 @@ import {
   User,
   Zap,
 } from 'lucide-react';
+import {AnimatePresence, motion} from 'motion/react';
 import {useStore} from '../context/StoreContext';
 import {formatBDT, getInstagramUrl, getWhatsAppUrl} from '../lib/bd-locations';
 import {OfflineIndicator, PWAInstallButton} from './PWAWidgets';
@@ -70,11 +71,20 @@ export const Layout: React.FC<{children: React.ReactNode}> = ({children}) => {
     return (
       <div className="min-h-screen bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface">
         {children}
-        {toastMessage && (
-          <div className="fixed bottom-5 right-5 z-50 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary px-5 py-2.5 text-sm font-semibold shadow-lg">
-            {toastMessage}
-          </div>
-        )}
+        <AnimatePresence>
+          {toastMessage && (
+            <motion.div
+              key={toastMessage}
+              initial={{opacity: 0, y: 12, scale: 0.96}}
+              animate={{opacity: 1, y: 0, scale: 1}}
+              exit={{opacity: 0, y: 8, scale: 0.96}}
+              transition={{duration: 0.18}}
+              className="fixed bottom-5 right-5 z-50 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary px-5 py-2.5 text-sm font-semibold shadow-lg"
+            >
+              {toastMessage}
+            </motion.div>
+          )}
+        </AnimatePresence>
         <OfflineIndicator />
       </div>
     );
@@ -155,22 +165,30 @@ export const Layout: React.FC<{children: React.ReactNode}> = ({children}) => {
                   className="w-full rounded-full pl-9 pr-3 py-1.5 text-sm bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
                 />
               </form>
-              {searchFocused && suggestions.length > 0 && (
-                <div className="absolute left-0 right-0 top-full mt-1.5 rounded-xl bg-light-surface-bright dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant p-2 shadow-lg z-40">
-                  {suggestions.map((item) => (
-                    <Link
-                      key={item.id}
-                      to={`/products/${item.slug}`}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container text-sm"
-                    >
-                      <span className="truncate font-medium">{item.name}</span>
-                      <span className="text-xs font-semibold text-light-primary dark:text-dark-primary tabular-nums shrink-0">
-                        {formatBDT(item.discountedPrice || item.regularPrice)}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              )}
+              <AnimatePresence>
+                {searchFocused && suggestions.length > 0 && (
+                  <motion.div
+                    initial={{opacity: 0, y: -6}}
+                    animate={{opacity: 1, y: 0}}
+                    exit={{opacity: 0, y: -6}}
+                    transition={{duration: 0.15}}
+                    className="absolute left-0 right-0 top-full mt-1.5 rounded-xl bg-light-surface-bright dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant p-2 shadow-lg z-40"
+                  >
+                    {suggestions.map((item) => (
+                      <Link
+                        key={item.id}
+                        to={`/products/${item.slug}`}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container text-sm"
+                      >
+                        <span className="truncate font-medium">{item.name}</span>
+                        <span className="text-xs font-semibold text-light-primary dark:text-dark-primary tabular-nums shrink-0">
+                          {formatBDT(item.discountedPrice || item.regularPrice)}
+                        </span>
+                      </Link>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             <button
@@ -289,7 +307,7 @@ export const Layout: React.FC<{children: React.ReactNode}> = ({children}) => {
             <h3 className="font-title font-semibold text-light-on-surface dark:text-dark-on-surface">Store &amp; Support</h3>
             <p>{websiteSettings.address}</p>
             <a
-              href={`mailto:${websiteSettings.supportEmail}`}
+              href={`mailto:${websiteSettings.supportEmail.replace(/[\r\n\s<>]/g, '')}`}
               className="text-xs hover:underline break-all"
             >
               {websiteSettings.supportEmail}
@@ -363,11 +381,21 @@ export const Layout: React.FC<{children: React.ReactNode}> = ({children}) => {
       {/* Live Toast Stack */}
       <div className="fixed bottom-32 md:bottom-22 right-4 left-4 sm:left-auto z-50 flex flex-col items-end gap-2.5 pointer-events-none">
         <OrderStatusToast />
-        {toastMessage && (
-          <div role="status" className="pointer-events-auto rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary px-5 py-2.5 text-sm font-semibold shadow-lg">
-            {toastMessage}
-          </div>
-        )}
+        <AnimatePresence>
+          {toastMessage && (
+            <motion.div
+              key={toastMessage}
+              role="status"
+              initial={{opacity: 0, y: 12, scale: 0.96}}
+              animate={{opacity: 1, y: 0, scale: 1}}
+              exit={{opacity: 0, y: 8, scale: 0.96}}
+              transition={{duration: 0.18}}
+              className="pointer-events-auto rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary px-5 py-2.5 text-sm font-semibold shadow-lg"
+            >
+              {toastMessage}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
       <SupportChatWidget />
       <OfflineIndicator />
